@@ -1,0 +1,79 @@
+package com.carplay.dash;
+
+import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RectF;
+import android.util.AttributeSet;
+import android.view.View;
+
+public class DockIcon extends View {
+
+    public static final int DASHBOARD = 0, MAPS = 1, YOUTUBE = 2;
+
+    private int type = DASHBOARD;
+    private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final RectF r = new RectF();
+    private final Path path = new Path();
+    private final float d;
+
+    public DockIcon(Context c) {
+        this(c, null);
+    }
+
+    public DockIcon(Context c, AttributeSet a) {
+        super(c, a);
+        d = c.getResources().getDisplayMetrics().density;
+        setBackgroundResource(R.drawable.dock_btn_bg);
+        setClickable(true);
+    }
+
+    public void setIconType(int t) {
+        type = t;
+        invalidate();
+    }
+
+    @Override
+    protected void onDraw(Canvas cv) {
+        float cx = getWidth() / 2f, cy = getHeight() / 2f;
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(Color.WHITE);
+
+        switch (type) {
+            case DASHBOARD: {
+                float x0 = cx - 12 * d, x1 = cx + 12 * d, y0 = cy - 9 * d, y1 = cy + 9 * d;
+                r.set(x0, y0, x0 + 14 * d, y1);                 // الخريطة
+                cv.drawRoundRect(r, 3 * d, 3 * d, p);
+                r.set(x0 + 16 * d, y0, x1, cy - 1 * d);         // يوتيوب
+                cv.drawRoundRect(r, 3 * d, 3 * d, p);
+                r.set(x0 + 16 * d, cy + 1 * d, x1, y1);         // اختصارات
+                cv.drawRoundRect(r, 3 * d, 3 * d, p);
+                break;
+            }
+            case MAPS: {
+                path.reset();
+                path.moveTo(cx, cy - 12 * d);
+                path.lineTo(cx + 9 * d, cy + 11 * d);
+                path.lineTo(cx, cy + 6 * d);
+                path.lineTo(cx - 9 * d, cy + 11 * d);
+                path.close();
+                cv.drawPath(path, p);
+                break;
+            }
+            case YOUTUBE: {
+                r.set(cx - 14 * d, cy - 10 * d, cx + 14 * d, cy + 10 * d);
+                cv.drawRoundRect(r, 6 * d, 6 * d, p);
+                p.setColor(isSelected() ? 0xFF0A84FF : 0xFF2C2C2E);
+                path.reset();
+                path.moveTo(cx - 4 * d, cy - 5 * d);
+                path.lineTo(cx - 4 * d, cy + 5 * d);
+                path.lineTo(cx + 6 * d, cy);
+                path.close();
+                cv.drawPath(path, p);
+                break;
+            }
+        }
+    }
+}
