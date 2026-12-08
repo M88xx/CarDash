@@ -16,7 +16,8 @@ jobs:
           java-version: '17'
 
       - uses: android-actions/setup-android@v3
-
+        with:
+          packages: ''
       - name: Install SDK packages
         run: sdkmanager "platforms;android-28" "build-tools;30.0.3"
 
