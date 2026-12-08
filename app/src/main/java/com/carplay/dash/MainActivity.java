@@ -3,10 +3,13 @@ package com.carplay.dash;
 import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.BroadcastReceiver;
 import android.content.Context;
+import android.content.DialogInterface;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
@@ -19,9 +22,11 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.text.format.DateFormat;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
+import android.view.inputmethod.InputMethodManager;
 import android.webkit.CookieManager;
 import android.webkit.GeolocationPermissions;
 import android.webkit.SslErrorHandler;
@@ -29,8 +34,12 @@ import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -45,8 +54,18 @@ public class MainActivity extends Activity {
     private static final String YT_URL = "https://m.youtube.com";
     private static final String GMAPS_PKG = "com.google.android.apps.maps";
 
-    private WebView mapWeb, ytWeb;
-    private View mapCard, rightColumn, youtubeCard, shortcutsCard;
+    private static final String BROWSER_HOME = "https://www.google.com";
+    private static final int BROWSER_OFF = 0, BROWSER_OVER_MAP = 1, BROWSER_OVER_YOUTUBE = 2;
+    private static final float DEFAULT_SPLIT = 0.62f, DEFAULT_VIDEO = 0.58f;
+
+    private WebView mapWeb, ytWeb, browserWeb;
+    private SplitLayout contentSplit, sideSplit;
+    private FrameLayout mapCard, youtubeCard;
+    private View browserPanel;
+    private EditText urlView;
+    private TextView dateView;
+    private SharedPreferences prefs;
+    private int browserSlot = BROWSER_OFF;
     private DockIcon btnDash, btnMaps, btnYt;
     private TextView clockView, netView;
     private FrameLayout fullscreenContainer;
@@ -73,7 +92,11 @@ public class MainActivity extends Activity {
 
     private void updateClock() {
         String pattern = DateFormat.is24HourFormat(this) ? "HH:mm" : "h:mm";
-        clockView.setText(new SimpleDateFormat(pattern, Locale.US).format(new Date()));
+        Date now = new Date();
+        clockView.setText(new SimpleDateFormat(pattern, Locale.US).format(now));
+        // التاريخ الميلادي: اسم اليوم ثم الأرقام
+        dateView.setText(new SimpleDateFormat("EEEE", new Locale("ar")).format(now)
+                + "\n" + new SimpleDateFormat("d/M/yyyy", Locale.US).format(now));
     }
 
     /* ---------- حالة الشبكة ---------- */
@@ -108,10 +131,15 @@ public class MainActivity extends Activity {
                 | WindowManager.LayoutParams.FLAG_FULLSCREEN);
         setContentView(R.layout.activity_main);
 
-        mapCard = findViewById(R.id.mapCard);
-        rightColumn = findViewById(R.id.rightColumn);
-        youtubeCard = findViewById(R.id.youtubeCard);
-        shortcutsCard = findViewById(R.id.shortcutsCard);
+        prefs = getSharedPreferences("ui", MODE_PRIVATE);
+        contentSplit = (SplitLayout) findViewById(R.id.contentRow);
+        sideSplit = (SplitLayout) findViewById(R.id.rightColumn);
+        mapCard = (FrameLayout) findViewById(R.id.mapCard);
+        youtubeCard = (FrameLayout) findViewById(R.id.youtubeCard);
+        browserPanel = findViewById(R.id.browserPanel);
+        browserWeb = (WebView) findViewById(R.id.browserWebView);
+        urlView = (EditText) findViewById(R.id.urlView);
+        dateView = (TextView) findViewById(R.id.dateView);
         mapWeb = (WebView) findViewById(R.id.mapWebView);
         ytWeb = (WebView) findViewById(R.id.ytWebView);
         clockView = (TextView) findViewById(R.id.clockView);
@@ -150,7 +178,15 @@ public class MainActivity extends Activity {
         mapWeb.loadUrl(MAPS_URL);
         ytWeb.loadUrl(YT_URL);
 
+        setupSplits();
+        setupBrowser();
+        findViewById(R.id.btnSettings).setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { showSettings(); }
+        });
+        ((DockIcon) findViewById(R.id.btnSettings)).setIconType(DockIcon.SETTINGS);
+
         setMode(MODE_DASH);
+        setBrowserSlot(prefs.getInt("browserSlot", BROWSER_OFF));
     }
 
     @Override
@@ -174,6 +210,7 @@ public class MainActivity extends Activity {
     protected void onDestroy() {
         destroyWebView(mapWeb);
         destroyWebView(ytWeb);
+        destroyWebView(browserWeb);
         super.onDestroy();
     }
 
@@ -204,8 +241,11 @@ public class MainActivity extends Activity {
             hideCustomView();
             return;
         }
-        WebView active = (mode == MODE_MAPS) ? mapWeb : ytWeb;
-        if (mode != MODE_MAPS && mode != MODE_YOUTUBE && mode != MODE_DASH) active = ytWeb;
+        boolean onMapSide = mode == MODE_MAPS;
+        WebView active = onMapSide ? mapWeb : ytWeb;
+        if (browserSlot == (onMapSide ? BROWSER_OVER_MAP : BROWSER_OVER_YOUTUBE)) {
+            active = browserWeb;
+        }
         if (active.canGoBack()) {
             active.goBack();
         } else if (mode != MODE_DASH) {
@@ -216,65 +256,177 @@ public class MainActivity extends Activity {
     }
 
     /* ---------- تبديل الأوضاع بدون إعادة تحميل الـ WebView ---------- */
-    private LinearLayout.LayoutParams lp(View v) {
-        return (LinearLayout.LayoutParams) v.getLayoutParams();
-    }
-
-    private int dp(int v) {
-        return (int) (v * getResources().getDisplayMetrics().density + 0.5f);
-    }
-
     private void setMode(int newMode) {
         mode = newMode;
         btnDash.setSelected(mode == MODE_DASH);
         btnMaps.setSelected(mode == MODE_MAPS);
         btnYt.setSelected(mode == MODE_YOUTUBE);
 
-        LinearLayout.LayoutParams map = lp(mapCard);
-        LinearLayout.LayoutParams right = lp(rightColumn);
-        LinearLayout.LayoutParams yt = lp(youtubeCard);
-        LinearLayout.LayoutParams sc = lp(shortcutsCard);
+        contentSplit.setShown(mode == MODE_MAPS ? SplitLayout.ONLY_FIRST
+                : mode == MODE_YOUTUBE ? SplitLayout.ONLY_SECOND : SplitLayout.BOTH);
+        sideSplit.setShown(mode == MODE_YOUTUBE ? SplitLayout.ONLY_FIRST : SplitLayout.BOTH);
+    }
 
-        switch (mode) {
-            case MODE_MAPS:
-                // الخريطة بكامل الشاشة. عمود يوتيوب يبقى "موجوداً" بحجم 1px (INVISIBLE)
-                // حتى لا يتوقف الصوت/الفيديو ولا يُعاد تحميل الصفحة.
-                mapCard.setVisibility(View.VISIBLE);
-                map.weight = 1;
-                right.width = 1;
-                right.weight = 0;
-                right.leftMargin = 0;
-                rightColumn.setVisibility(View.INVISIBLE);
-                shortcutsCard.setVisibility(View.VISIBLE);
-                break;
+    private int dp(int v) {
+        return (int) (v * getResources().getDisplayMetrics().density + 0.5f);
+    }
 
-            case MODE_YOUTUBE:
-                mapCard.setVisibility(View.GONE);
-                right.width = 0;
-                right.weight = 1;
-                right.leftMargin = 0;
-                rightColumn.setVisibility(View.VISIBLE);
-                shortcutsCard.setVisibility(View.GONE);
-                yt.weight = 1;
-                break;
+    /* ---------- المقاسات والجهة (تُحفظ) ---------- */
+    private void setupSplits() {
+        sideSplit.setVertical(true);
+        contentSplit.setRatio(prefs.getFloat("split", DEFAULT_SPLIT));
+        sideSplit.setRatio(prefs.getFloat("video", DEFAULT_VIDEO));
+        contentSplit.setSwapped(prefs.getBoolean("mapRight", false));
+        contentSplit.setListener(new SplitLayout.Listener() {
+            @Override public void onRatioChanged(float r) {
+                prefs.edit().putFloat("split", r).apply();
+            }
+        });
+        sideSplit.setListener(new SplitLayout.Listener() {
+            @Override public void onRatioChanged(float r) {
+                prefs.edit().putFloat("video", r).apply();
+            }
+        });
+    }
 
-            default: // MODE_DASH
-                mapCard.setVisibility(View.VISIBLE);
-                map.weight = 62;
-                right.width = 0;
-                right.weight = 38;
-                right.leftMargin = dp(10);
-                rightColumn.setVisibility(View.VISIBLE);
-                shortcutsCard.setVisibility(View.VISIBLE);
-                yt.weight = 58;
-                sc.weight = 42;
-                break;
+    /* ---------- المتصفح ---------- */
+    private void setupBrowser() {
+        setupWebView(browserWeb);
+        browserWeb.getSettings().setAllowFileAccess(false);
+        browserWeb.getSettings().setUseWideViewPort(true);
+        browserWeb.getSettings().setLoadWithOverviewMode(true);
+        browserWeb.getSettings().setBuiltInZoomControls(true);
+        browserWeb.getSettings().setDisplayZoomControls(false);
+        browserWeb.setWebViewClient(new CarWebViewClient() {
+            @Override
+            public void onPageStarted(WebView view, String url, Bitmap favicon) {
+                if (!urlView.hasFocus()) urlView.setText(url);
+            }
+        });
+
+        findViewById(R.id.btnBrowserBack).setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { if (browserWeb.canGoBack()) browserWeb.goBack(); }
+        });
+        findViewById(R.id.btnBrowserReload).setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { browserWeb.reload(); }
+        });
+        findViewById(R.id.btnBrowserClose).setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { setBrowserSlot(BROWSER_OFF); }
+        });
+        urlView.setOnEditorActionListener(new TextView.OnEditorActionListener() {
+            @Override
+            public boolean onEditorAction(TextView v, int actionId, KeyEvent event) {
+                if (event != null && event.getAction() != KeyEvent.ACTION_DOWN) return true;
+                openAddress(v.getText().toString());
+                return true;
+            }
+        });
+    }
+
+    private void openAddress(String text) {
+        String t = text.trim();
+        if (t.length() == 0) return;
+        String url;
+        if (t.startsWith("http://") || t.startsWith("https://")) {
+            url = t;
+        } else if (t.indexOf(' ') < 0 && t.indexOf('.') > 0) {
+            url = "https://" + t;
+        } else {
+            url = "https://www.google.com/search?q=" + Uri.encode(t);
         }
+        hideKeyboard();
+        browserWeb.loadUrl(url);
+    }
 
-        mapCard.setLayoutParams(map);
-        rightColumn.setLayoutParams(right);
-        youtubeCard.setLayoutParams(yt);
-        shortcutsCard.setLayoutParams(sc);
+    private void hideKeyboard() {
+        InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+        imm.hideSoftInputFromWindow(urlView.getWindowToken(), 0);
+        urlView.clearFocus();
+    }
+
+    /** المتصفح يغطي إحدى النافذتين؛ ما تحته يبقى يعمل (فيستمر صوت يوتيوب). */
+    private void setBrowserSlot(int slot) {
+        browserSlot = slot;
+        prefs.edit().putInt("browserSlot", slot).apply();
+        if (slot == BROWSER_OFF) {
+            hideKeyboard();
+            browserPanel.setVisibility(View.GONE);
+            return;
+        }
+        FrameLayout target = slot == BROWSER_OVER_MAP ? mapCard : youtubeCard;
+        ViewGroup parent = (ViewGroup) browserPanel.getParent();
+        if (parent != target) {
+            parent.removeView(browserPanel);
+            target.addView(browserPanel);
+        }
+        browserPanel.setVisibility(View.VISIBLE);
+        if (browserWeb.getUrl() == null) browserWeb.loadUrl(BROWSER_HOME);
+    }
+
+    /* ---------- نافذة الإعدادات ---------- */
+    private void showSettings() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(20), dp(10), dp(20), dp(10));
+
+        addChoices(box, "مكان الخريطة", new String[]{"يسار (يوتيوب يمين)", "يمين (يوتيوب يسار)"},
+                prefs.getBoolean("mapRight", false) ? 1 : 0, new Choice() {
+                    @Override public void picked(int i) {
+                        prefs.edit().putBoolean("mapRight", i == 1).apply();
+                        contentSplit.setSwapped(i == 1);
+                    }
+                });
+        addChoices(box, "متصفح الإنترنت", new String[]{"مغلق", "بدل الخريطة", "بدل يوتيوب"},
+                browserSlot, new Choice() {
+                    @Override public void picked(int i) {
+                        setBrowserSlot(i);
+                    }
+                });
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(box);
+        new AlertDialog.Builder(this)
+                .setTitle("الإعدادات")
+                .setView(scroll)
+                .setPositiveButton("تم", null)
+                .setNeutralButton("المقاسات الافتراضية", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        prefs.edit().remove("split").remove("video").apply();
+                        contentSplit.setRatio(DEFAULT_SPLIT);
+                        sideSplit.setRatio(DEFAULT_VIDEO);
+                    }
+                })
+                .show();
+    }
+
+    private interface Choice {
+        void picked(int index);
+    }
+
+    private void addChoices(LinearLayout box, String title, String[] labels, int selected,
+                            final Choice choice) {
+        TextView t = new TextView(this);
+        t.setText(title);
+        t.setTextSize(18);
+        t.setTextColor(0xFF0A84FF);
+        t.setPadding(0, dp(8), 0, dp(4));
+        box.addView(t);
+
+        RadioGroup group = new RadioGroup(this);
+        for (int i = 0; i < labels.length; i++) {
+            RadioButton b = new RadioButton(this);
+            b.setId(i + 1);
+            b.setText(labels[i]);
+            b.setMinHeight(dp(44));
+            group.addView(b);
+        }
+        group.check(selected + 1);
+        group.setOnCheckedChangeListener(new RadioGroup.OnCheckedChangeListener() {
+            @Override public void onCheckedChanged(RadioGroup g, int checkedId) {
+                choice.picked(checkedId - 1);
+            }
+        });
+        box.addView(group);
     }
 
     /* ---------- فتح تطبيق Google Maps الرسمي ---------- */

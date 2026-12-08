@@ -11,7 +11,7 @@ import android.view.View;
 
 public class DockIcon extends View {
 
-    public static final int DASHBOARD = 0, MAPS = 1, YOUTUBE = 2;
+    public static final int DASHBOARD = 0, MAPS = 1, YOUTUBE = 2, SETTINGS = 3;
 
     private int type = DASHBOARD;
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -72,6 +72,16 @@ public class DockIcon extends View {
                 path.lineTo(cx + 6 * d, cy);
                 path.close();
                 cv.drawPath(path, p);
+                break;
+            }
+            case SETTINGS: {
+                float[] knobs = {-4, 5, -1};
+                for (int i = 0; i < 3; i++) {
+                    float y = cy + (i - 1) * 8 * d;
+                    r.set(cx - 12 * d, y - 1 * d, cx + 12 * d, y + 1 * d);
+                    cv.drawRoundRect(r, d, d, p);
+                    cv.drawCircle(cx + knobs[i] * d, y, 3.5f * d, p);
+                }
                 break;
             }
         }
