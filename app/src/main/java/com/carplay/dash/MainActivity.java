@@ -27,6 +27,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.view.inputmethod.InputMethodManager;
+import android.webkit.ConsoleMessage;
 import android.webkit.CookieManager;
 import android.webkit.GeolocationPermissions;
 import android.webkit.SslErrorHandler;
@@ -66,6 +67,7 @@ public class MainActivity extends Activity {
     private TextView dateView;
     private SharedPreferences prefs;
     private int browserSlot = BROWSER_OFF;
+    private String lastWebError = "-";
     private DockIcon btnDash, btnMaps, btnYt;
     private TextView clockView, netView;
     private FrameLayout fullscreenContainer;
@@ -383,6 +385,15 @@ public class MainActivity extends Activity {
                     }
                 });
 
+        // معلومات للمساعدة في تشخيص مشاكل العرض
+        TextView info = new TextView(this);
+        info.setText("Android " + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")"
+                + "\nWebView: " + mapWeb.getSettings().getUserAgentString()
+                + "\nLast error: " + lastWebError);
+        info.setTextSize(13);
+        info.setPadding(0, dp(12), 0, 0);
+        box.addView(info);
+
         ScrollView scroll = new ScrollView(this);
         scroll.addView(box);
         new AlertDialog.Builder(this)
@@ -546,6 +557,15 @@ public class MainActivity extends Activity {
         @Override
         public void onHideCustomView() {
             hideCustomView();
+        }
+
+        @Override
+        public boolean onConsoleMessage(ConsoleMessage m) {
+            if (m.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
+                String text = m.message();
+                lastWebError = text.length() > 200 ? text.substring(0, 200) : text;
+            }
+            return false;
         }
 
         @Override

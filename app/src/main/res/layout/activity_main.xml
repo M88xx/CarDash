@@ -124,6 +124,7 @@
                         <Button
                             android:id="@+id/btnBrowserBack"
                             android:layout_width="36dp"
+                            android:padding="0dp"
                             android:layout_height="match_parent"
                             android:background="@drawable/btn_shortcut"
                             android:layout_marginRight="4dp"
@@ -133,6 +134,7 @@
                         <Button
                             android:id="@+id/btnBrowserReload"
                             android:layout_width="36dp"
+                            android:padding="0dp"
                             android:layout_height="match_parent"
                             android:background="@drawable/btn_shortcut"
                             android:layout_marginRight="4dp"
@@ -157,6 +159,7 @@
                         <Button
                             android:id="@+id/btnBrowserClose"
                             android:layout_width="36dp"
+                            android:padding="0dp"
                             android:layout_height="match_parent"
                             android:background="@drawable/btn_shortcut"
                             android:layout_marginRight="4dp"
