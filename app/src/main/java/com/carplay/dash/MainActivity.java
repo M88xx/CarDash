@@ -1,5 +1,6 @@
 package com.carplay.dash;
 
+import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
@@ -7,6 +8,7 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.net.ConnectivityManager;
@@ -21,6 +23,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.webkit.CookieManager;
+import android.webkit.GeolocationPermissions;
 import android.webkit.SslErrorHandler;
 import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
@@ -50,6 +53,10 @@ public class MainActivity extends Activity {
 
     private View customView;
     private WebChromeClient.CustomViewCallback customCallback;
+
+    private static final int REQ_LOCATION = 1;
+    private String geoOrigin;
+    private GeolocationPermissions.Callback geoCallback;
 
     private int mode = MODE_DASH;
     private final Handler handler = new Handler();
@@ -325,7 +332,52 @@ public class MainActivity extends Activity {
         }
     }
 
+    /* ---------- إذن الموقع للخريطة ---------- */
+    private boolean hasLocationPermission() {
+        if (Build.VERSION.SDK_INT < 23) return true;
+        return checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)
+                == PackageManager.PERMISSION_GRANTED
+                || checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION)
+                == PackageManager.PERMISSION_GRANTED;
+    }
+
+    /** الموقع لصفحات خرائط جوجل فقط (وليس يوتيوب أو أي موقع آخر). */
+    private boolean isMapsOrigin(String origin) {
+        Uri u = Uri.parse(origin);
+        String host = u.getHost();
+        return "https".equals(u.getScheme())
+                && ("www.google.com".equals(host) || "maps.google.com".equals(host)
+                || "www.google.com.sa".equals(host));
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
+        if (requestCode != REQ_LOCATION || geoCallback == null) return;
+        boolean granted = hasLocationPermission();
+        geoCallback.invoke(geoOrigin, granted, false);
+        geoCallback = null;
+        if (!granted) {
+            Toast.makeText(this, "فعّل إذن الموقع للتطبيق من الإعدادات", Toast.LENGTH_LONG).show();
+        }
+    }
+
     private class CarChromeClient extends WebChromeClient {
+        @Override
+        public void onGeolocationPermissionsShowPrompt(String origin,
+                GeolocationPermissions.Callback callback) {
+            if (!isMapsOrigin(origin)) {
+                callback.invoke(origin, false, false);
+            } else if (hasLocationPermission()) {
+                callback.invoke(origin, true, false);
+            } else {
+                geoOrigin = origin;
+                geoCallback = callback;
+                requestPermissions(new String[]{
+                        Manifest.permission.ACCESS_FINE_LOCATION,
+                        Manifest.permission.ACCESS_COARSE_LOCATION}, REQ_LOCATION);
+            }
+        }
+
         @Override
         public void onShowCustomView(View view, CustomViewCallback callback) {
             if (customView != null) {
