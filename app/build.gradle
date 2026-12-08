@@ -7,16 +7,37 @@ android {
         applicationId "com.carplay.dash"
         minSdkVersion 16
         targetSdkVersion 28
-        versionCode 1
-        versionName "1.0"
+        // رقم البناء في GitHub، حتى يقبل أندرويد التحديث فوق النسخة السابقة
+        def build = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInteger()
+        versionCode build
+        versionName "1.${build}"
+    }
+
+    def keyFile = System.getenv("SIGNING_KEY_FILE")
+
+    signingConfigs {
+        release {
+            if (keyFile) {
+                storeFile file(keyFile)
+                storeType "PKCS12"
+                storePassword System.getenv("SIGNING_PASSWORD")
+                keyAlias "cardash"
+                keyPassword System.getenv("SIGNING_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
         release {
-            minifyEnabled true
-            shrinkResources true
-            proguardFiles getDefaultProguardFile('proguard-android.txt')
+            // بدون تصغير للكود: نفس سلوك النسخة التي جُرّبت
+            minifyEnabled false
+            if (keyFile) signingConfig signingConfigs.release
         }
+    }
+
+    // التطبيق يُثبّت يدوياً وليس من متجر Play، فلا نوقف البناء بسبب targetSdk
+    lintOptions {
+        checkReleaseBuilds false
     }
 
     compileOptions {
