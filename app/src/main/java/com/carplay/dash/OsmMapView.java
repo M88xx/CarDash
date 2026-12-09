@@ -6,7 +6,6 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Path;
-import android.graphics.Typeface;
 import android.os.Handler;
 import android.os.SystemClock;
 import android.util.AttributeSet;
@@ -119,7 +118,7 @@ public final class OsmMapView extends View implements OsmTileCache.Listener {
         markerBorderPaint.setStyle(Paint.Style.FILL);
         markerTextPaint.setColor(Color.WHITE);
         markerTextPaint.setTextSize(10f * density);
-        markerTextPaint.setTypeface(Typeface.DEFAULT_BOLD);
+        markerTextPaint.setTypeface(Fonts.bold(context));
         markerTextPaint.setTextAlign(Paint.Align.CENTER);
         accuracyPaint.setColor(0x330A84FF);
         accuracyPaint.setStyle(Paint.Style.FILL);
@@ -127,7 +126,7 @@ public final class OsmMapView extends View implements OsmTileCache.Listener {
         locationPaint.setStyle(Paint.Style.FILL);
         attributionPaint.setColor(0xFF111827);
         attributionPaint.setTextSize(9f * density);
-        attributionPaint.setTypeface(Typeface.DEFAULT_BOLD);
+        attributionPaint.setTypeface(Fonts.medium(context));
         attributionPaint.setShadowLayer(2f * density, 0f, 0f, Color.WHITE);
     }
 

@@ -87,6 +87,19 @@ public class MainActivity extends Activity implements OsmMapView.Listener {
     private Button[] nearbyButtons;
     private String[] nearbyCategories;
 
+    private View rootLayout, mainRow, dockPanel, dockHeader, dockIcons;
+    private View standbyContainer;
+    private TextView standbyClock, standbyDate, standbyTemperature, standbyWeatherLabel;
+    private SpeedometerView standbySpeed;
+    private WeatherManager weatherManager;
+    private boolean standbyVisible;
+    private boolean weatherPending;
+    private boolean destroyed;
+    private float vehicleSpeed;
+    private long previousSpeedTime;
+    private double previousSpeedLatitude;
+    private double previousSpeedLongitude;
+
     private FrameLayout fullscreenContainer;
     private View customView;
     private WebChromeClient.CustomViewCallback customCallback;
@@ -110,10 +123,16 @@ public class MainActivity extends Activity implements OsmMapView.Listener {
     private final Runnable clockTask = new Runnable() {
         @Override public void run() {
             updateClock();
-            long now = System.currentTimeMillis();
-            handler.postDelayed(this, 60000 - (now % 60000) + 50);
+            scheduleClock();
         }
     };
+
+    private void scheduleClock() {
+        handler.removeCallbacks(clockTask);
+        long now = System.currentTimeMillis();
+        long delay = standbyVisible ? 1000L : 60000L - (now % 60000L) + 50L;
+        handler.postDelayed(clockTask, delay);
+    }
 
     private void updateClock() {
         String pattern = DateFormat.is24HourFormat(this) ? "HH:mm" : "h:mm";
@@ -121,6 +140,28 @@ public class MainActivity extends Activity implements OsmMapView.Listener {
         clockView.setText(new SimpleDateFormat(pattern, Locale.US).format(now));
         dateView.setText(new SimpleDateFormat("EEEE", new Locale("ar")).format(now)
                 + "\n" + new SimpleDateFormat("d/M/yyyy", Locale.US).format(now));
+        if (standbyVisible) updateStandbyClock();
+    }
+
+    private void updateStandbyClock() {
+        Date now = new Date();
+        String pattern = DateFormat.is24HourFormat(this) ? "HH:mm:ss" : "h:mm:ss a";
+        standbyClock.setText(new SimpleDateFormat(pattern, new Locale("ar")).format(now));
+        standbyDate.setText(new SimpleDateFormat("EEEE، d MMMM yyyy", new Locale("ar")).format(now));
+    }
+
+    private void applyAppearance() {
+        ThemeManager.applyWindow(this);
+        Fonts.apply(rootLayout);
+        ThemeManager.applyToView(rootLayout);
+        if (placeAdapter != null) placeAdapter.notifyDataSetChanged();
+        if (browserHome != null) browserHome.refresh();
+        if (searchResults != null) {
+            searchResults.setDivider(ThemeManager.secondaryColor(this));
+            searchResults.setDividerHeight(dp(1));
+        }
+        if (standbySpeed != null) standbySpeed.invalidate();
+        if (netView != null) updateNetwork();
     }
 
     /* ---------- حالة الشبكة ---------- */
@@ -147,6 +188,7 @@ public class MainActivity extends Activity implements OsmMapView.Listener {
     /* ---------- دورة الحياة ---------- */
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        ThemeManager.applyTheme(this);
         super.onCreate(savedInstanceState);
         Tls12SocketFactory.enable();
 
@@ -155,6 +197,11 @@ public class MainActivity extends Activity implements OsmMapView.Listener {
         setContentView(R.layout.activity_main);
 
         prefs = getSharedPreferences("ui", MODE_PRIVATE);
+        rootLayout = findViewById(R.id.rootLayout);
+        mainRow = (LinearLayout) findViewById(R.id.mainRow);
+        dockPanel = findViewById(R.id.dockPanel);
+        dockHeader = findViewById(R.id.dockHeader);
+        dockIcons = findViewById(R.id.dockIcons);
         contentSplit = (SplitLayout) findViewById(R.id.contentRow);
         sideSplit = (SplitLayout) findViewById(R.id.rightColumn);
         mapCard = (FrameLayout) findViewById(R.id.mapCard);
@@ -178,6 +225,13 @@ public class MainActivity extends Activity implements OsmMapView.Listener {
         searchInput = (EditText) findViewById(R.id.searchInput);
         searchResults = (ListView) findViewById(R.id.searchResults);
         fullscreenContainer = (FrameLayout) findViewById(R.id.fullscreenContainer);
+        standbyContainer = findViewById(R.id.standbyContainer);
+        standbyClock = (TextView) findViewById(R.id.standbyClock);
+        standbyDate = (TextView) findViewById(R.id.standbyDate);
+        standbyTemperature = (TextView) findViewById(R.id.standbyTemperature);
+        standbyWeatherLabel = (TextView) findViewById(R.id.standbyWeatherLabel);
+        standbySpeed = (SpeedometerView) findViewById(R.id.standbySpeed);
+        weatherManager = new WeatherManager();
         btnRecenter = (Button) findViewById(R.id.btnRecenter);
 
         btnDash = (DockIcon) findViewById(R.id.btnDash);
@@ -195,6 +249,14 @@ public class MainActivity extends Activity implements OsmMapView.Listener {
         btnSettings.setIconType(DockIcon.SETTINGS);
         btnSettings.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View view) { showSettings(); }
+        });
+        DockIcon btnStandby = (DockIcon) findViewById(R.id.btnStandby);
+        btnStandby.setIconType(DockIcon.STANDBY);
+        btnStandby.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View view) { showStandby(); }
+        });
+        findViewById(R.id.btnCloseStandby).setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View view) { closeStandby(); }
         });
         btnRecenter.setSelected(true);
 
@@ -214,9 +276,6 @@ public class MainActivity extends Activity implements OsmMapView.Listener {
             @Override public void onClick(View view) { setMode(MODE_YOUTUBE); }
         });
 
-        findViewById(R.id.btnOpenGmaps).setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View view) { openNavigationForCurrentTarget(); }
-        });
         findViewById(R.id.btnReloadMap).setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View view) {
                 mapView.reloadTiles();
@@ -298,6 +357,8 @@ public class MainActivity extends Activity implements OsmMapView.Listener {
         setupBrowser();
         setMode(MODE_DASH);
         setBrowserSlot(prefs.getBoolean("browserAuto", false) ? browserPlace() : BROWSER_OFF);
+        DockLayout.apply(this, mainRow, dockPanel, contentSplit, dockHeader, dockIcons);
+        applyAppearance();
     }
 
     @Override
@@ -305,10 +366,12 @@ public class MainActivity extends Activity implements OsmMapView.Listener {
         super.onResume();
         // لا نستدعي WebView.onPause كي يستمر صوت يوتيوب في الخلفية.
         handler.removeCallbacks(clockTask);
-        handler.post(clockTask);
+        updateClock();
+        scheduleClock();
         registerReceiver(netReceiver, new IntentFilter(ConnectivityManager.CONNECTIVITY_ACTION));
         updateNetwork();
         if (hasLocationPermission()) startLocationUpdates();
+        if (standbyVisible) requestWeather();
     }
 
     @Override
@@ -321,8 +384,11 @@ public class MainActivity extends Activity implements OsmMapView.Listener {
 
     @Override
     protected void onDestroy() {
+        destroyed = true;
+        handler.removeCallbacksAndMessages(null);
         stopLocationUpdates();
         if (geocoder != null) geocoder.shutdown();
+        if (weatherManager != null) weatherManager.shutdown();
         if (mapView != null) mapView.shutdown();
         destroyWebView(ytWeb);
         destroyWebView(browserWeb);
@@ -354,6 +420,10 @@ public class MainActivity extends Activity implements OsmMapView.Listener {
     public void onBackPressed() {
         if (customView != null) {
             hideCustomView();
+            return;
+        }
+        if (standbyVisible) {
+            closeStandby();
             return;
         }
         if (urlView.hasFocus()) {
@@ -425,6 +495,73 @@ public class MainActivity extends Activity implements OsmMapView.Listener {
             searchResultsPanel.setVisibility(View.GONE);
             if (placeDetailsPanel.getVisibility() == View.VISIBLE) closePlaceDetails();
         }
+    }
+
+    /* ---------- شاشة التوقف ---------- */
+    private void showStandby() {
+        hideKeyboard();
+        standbyVisible = true;
+        standbyContainer.setVisibility(View.VISIBLE);
+        standbySpeed.setSpeed(vehicleSpeed);
+        updateStandbyClock();
+        scheduleClock();
+        requestWeather();
+    }
+
+    private void closeStandby() {
+        if (!standbyVisible) return;
+        standbyVisible = false;
+        standbyContainer.setVisibility(View.GONE);
+        scheduleClock();
+    }
+
+    private void requestWeather() {
+        if (destroyed || weatherPending || !standbyVisible || weatherManager == null) return;
+        if (lastLocation == null) {
+            standbyTemperature.setText("--°");
+            standbyWeatherLabel.setText("جارٍ تحديد موقعك…");
+            return;
+        }
+        weatherPending = true;
+        standbyWeatherLabel.setText("جارٍ تحديث الحرارة…");
+        weatherManager.request(this, lastLocation, new WeatherManager.Callback() {
+            @Override public void onTemperature(float celsius) {
+                weatherPending = false;
+                if (destroyed || !standbyVisible) return;
+                standbyTemperature.setText(Math.round(celsius) + "°");
+                standbyWeatherLabel.setText("درجة الحرارة الآن • Open-Meteo");
+            }
+
+            @Override public void onUnavailable() {
+                weatherPending = false;
+                if (destroyed || !standbyVisible) return;
+                standbyTemperature.setText("--°");
+                standbyWeatherLabel.setText("تعذّر تحديث الحرارة — تحقق من الإنترنت");
+            }
+        });
+    }
+
+    private float updateVehicleSpeed(Location location) {
+        long now = location.getTime();
+        // نعتمد GPS للسرعة؛ Network Provider احتياطي فقط عند غياب تحديث GPS حديث.
+        if (!LocationManager.GPS_PROVIDER.equals(location.getProvider())
+                && previousSpeedTime > 0L && now - previousSpeedTime < 5000L) {
+            return vehicleSpeed;
+        }
+        float kmh = location.hasSpeed() ? Math.max(0f, location.getSpeed() * 3.6f) : Float.NaN;
+        long elapsed = now - previousSpeedTime;
+        if (Float.isNaN(kmh) && previousSpeedTime > 0L && elapsed >= 750L && elapsed <= 8000L) {
+            float[] result = new float[2];
+            Location.distanceBetween(previousSpeedLatitude, previousSpeedLongitude,
+                    location.getLatitude(), location.getLongitude(), result);
+            if (result[0] >= 1f) kmh = result[0] * 3.6f / (elapsed / 1000f);
+        }
+        if (!Float.isNaN(kmh)) vehicleSpeed = kmh;
+        else if (previousSpeedTime > 0L && elapsed > 10000L) vehicleSpeed = 0f;
+        previousSpeedTime = now;
+        previousSpeedLatitude = location.getLatitude();
+        previousSpeedLongitude = location.getLongitude();
+        return vehicleSpeed;
     }
 
     /* ---------- المقاسات والجهة (تُحفظ) ---------- */
@@ -569,6 +706,22 @@ public class MainActivity extends Activity implements OsmMapView.Listener {
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(20), dp(10), dp(20), dp(10));
 
+        addChoices(box, "المظهر", new String[]{"نهاري", "ليلي", "زجاجي"},
+                ThemeManager.getMode(this), new Choice() {
+                    @Override public void picked(int index) {
+                        ThemeManager.setMode(MainActivity.this, index);
+                        ThemeManager.applyTheme(MainActivity.this);
+                        applyAppearance();
+                    }
+                });
+        addChoices(box, "مكان الشريط الجانبي", new String[]{"يسار", "يمين", "أسفل"},
+                DockLayout.getPosition(this), new Choice() {
+                    @Override public void picked(int index) {
+                        DockLayout.setPosition(MainActivity.this, index);
+                        DockLayout.apply(MainActivity.this, mainRow, dockPanel, contentSplit,
+                                dockHeader, dockIcons);
+                    }
+                });
         addChoices(box, "مكان الخريطة", new String[]{"يسار (يوتيوب يمين)", "يمين (يوتيوب يسار)"},
                 prefs.getBoolean("mapRight", false) ? 1 : 0, new Choice() {
                     @Override public void picked(int index) {
@@ -605,7 +758,7 @@ public class MainActivity extends Activity implements OsmMapView.Listener {
 
         ScrollView scroll = new ScrollView(this);
         scroll.addView(box);
-        new AlertDialog.Builder(this)
+        AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle("الإعدادات")
                 .setView(scroll)
                 .setPositiveButton("تم", null)
@@ -620,6 +773,8 @@ public class MainActivity extends Activity implements OsmMapView.Listener {
                     }
                 })
                 .show();
+        ThemeManager.applyDialog(dialog);
+        Fonts.apply(dialog.getWindow().getDecorView());
     }
 
     private interface Choice {
@@ -768,6 +923,8 @@ public class MainActivity extends Activity implements OsmMapView.Listener {
         @Override public void onProviderDisabled(String provider) {
             if (LocationManager.GPS_PROVIDER.equals(provider)) {
                 mapStatus.setText("GPS متوقف — تحقق من تشغيل الموقع");
+                vehicleSpeed = 0f;
+                if (standbySpeed != null) standbySpeed.setSpeed(0f);
             }
         }
     };
@@ -776,9 +933,13 @@ public class MainActivity extends Activity implements OsmMapView.Listener {
         if (location == null) return;
         GeoPoint point = GeoPoint.fromLocation(location);
         if (!GeoPoint.isValid(point.latitude, point.longitude)) return;
+        boolean firstLocation = lastLocation == null;
         lastLocation = point;
         mapView.setLocation(point);
         updateLocationStatus(point);
+        updateVehicleSpeed(location);
+        if (standbyVisible && standbySpeed != null) standbySpeed.setSpeed(vehicleSpeed);
+        if (standbyVisible && firstLocation) requestWeather();
     }
 
     private void updateLocationStatus(GeoPoint point) {
@@ -1107,7 +1268,8 @@ public class MainActivity extends Activity implements OsmMapView.Listener {
             }
             OsmPlace place = getItem(position);
             if (place != null) text.setText(place.getTitle() + "\n" + place.getSubtitle());
-            text.setTextColor(Color.WHITE);
+            text.setTextColor(ThemeManager.textColor(MainActivity.this));
+            text.setTypeface(Fonts.medium(MainActivity.this));
             text.setTextSize(14f);
             text.setGravity(android.view.Gravity.RIGHT | android.view.Gravity.CENTER_VERTICAL);
             text.setPadding(dp(10), dp(10), dp(10), dp(10));

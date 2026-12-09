@@ -33,7 +33,7 @@ final class GpsCheck implements LocationListener, GpsStatus.Listener {
                 .create();
         if (lm == null) {
             dialog.setMessage("خدمة الموقع غير متاحة على هذا الجهاز");
-            dialog.show();
+            showStyled();
             return;
         }
         dialog.setOnDismissListener(new DialogInterface.OnDismissListener() {
@@ -42,7 +42,7 @@ final class GpsCheck implements LocationListener, GpsStatus.Listener {
                 lm.removeGpsStatusListener(GpsCheck.this);
             }
         });
-        dialog.show();
+        showStyled();
         if (!lm.getAllProviders().contains(LocationManager.GPS_PROVIDER)) {
             dialog.setMessage("أندرويد في هذه الشاشة لا يرى أي جهاز GPS");
             return;
@@ -50,6 +50,12 @@ final class GpsCheck implements LocationListener, GpsStatus.Listener {
         lm.addGpsStatusListener(this);
         lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000, 0, this);
         refresh();
+    }
+
+    private void showStyled() {
+        dialog.show();
+        ThemeManager.applyDialog(dialog);
+        Fonts.apply(dialog.getWindow().getDecorView());
     }
 
     private void refresh() {

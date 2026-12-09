@@ -1,5 +1,30 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- الخطوط المرفقة تُطبق برمجياً عبر Fonts لدعم أندرويد 4.1–4.4. -->
+    <style name="AppThemeNight" parent="@android:style/Theme.Holo.NoActionBar.Fullscreen">
+        <item name="android:windowBackground">#08090D</item>
+        <item name="android:colorBackground">#08090D</item>
+        <item name="android:textColorPrimary">#F8FAFC</item>
+        <item name="android:textColorSecondary">#AAB2C0</item>
+        <item name="android:colorAccent">#0A84FF</item>
+    </style>
+
+    <style name="AppThemeDay" parent="@android:style/Theme.Holo.NoActionBar.Fullscreen">
+        <item name="android:windowBackground">#F2F4F8</item>
+        <item name="android:colorBackground">#F2F4F8</item>
+        <item name="android:textColorPrimary">#111827</item>
+        <item name="android:textColorSecondary">#5F6B7A</item>
+        <item name="android:colorAccent">#0A84FF</item>
+    </style>
+
+    <style name="AppThemeGlass" parent="@android:style/Theme.Holo.NoActionBar.Fullscreen">
+        <item name="android:windowBackground">#0B1220</item>
+        <item name="android:colorBackground">#0B1220</item>
+        <item name="android:textColorPrimary">#F8FAFC</item>
+        <item name="android:textColorSecondary">#C7D2E5</item>
+        <item name="android:colorAccent">#38BDF8</item>
+    </style>
+
     <style name="MapChip" parent="@android:style/Widget.Holo.Button">
         <item name="android:layout_width">wrap_content</item>
         <item name="android:layout_height">34dp</item>

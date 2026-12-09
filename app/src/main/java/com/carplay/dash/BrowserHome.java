@@ -53,12 +53,16 @@ final class BrowserHome {
                     t.setLayoutParams(new AbsListView.LayoutParams(
                             AbsListView.LayoutParams.MATCH_PARENT, dp(72)));
                     t.setGravity(Gravity.CENTER);
-                    t.setTextColor(0xFFFFFFFF);
+                    t.setTextColor(ThemeManager.textColor(activity));
+                    t.setTypeface(Fonts.medium(activity));
                     t.setTextSize(16);
                     t.setMaxLines(2);
                     t.setPadding(dp(8), dp(4), dp(8), dp(4));
                 }
-                t.setBackgroundResource(R.drawable.btn_shortcut);
+                t.setBackgroundDrawable(ThemeManager.rounded(
+                        ThemeManager.surfaceColor(activity), 8, 0, false, activity));
+                t.setTextColor(ThemeManager.textColor(activity));
+                t.setTypeface(Fonts.bold(activity));
                 t.setText(i < items.size() ? items.get(i)[0] : "+ إضافة");
                 return t;
             }
@@ -113,7 +117,13 @@ final class BrowserHome {
                 }
             });
         }
-        b.show();
+        AlertDialog dialog = b.show();
+        ThemeManager.applyDialog(dialog);
+        Fonts.apply(dialog.getWindow().getDecorView());
+    }
+
+    void refresh() {
+        adapter.notifyDataSetChanged();
     }
 
     private EditText field(LinearLayout box, String hint, String value) {
