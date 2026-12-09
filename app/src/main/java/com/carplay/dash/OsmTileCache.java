@@ -15,6 +15,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.Set;
@@ -28,6 +29,13 @@ final class OsmTileCache {
     private static final String USER_AGENT =
             "CarDash/1.1 (personal Android navigation; OpenStreetMap)";
     private static final long MAX_DISK_BYTES = 32L * 1024L * 1024L;
+    private static final String[] TILE_HOSTS = {
+            "tile.openstreetmap.org",
+            "a.tile.openstreetmap.org",
+            "b.tile.openstreetmap.org",
+            "c.tile.openstreetmap.org"
+    };
+    private static volatile String lastError;
 
     interface Listener {
         void onTileFinished(TileKey key, Bitmap bitmap);
@@ -97,15 +105,17 @@ final class OsmTileCache {
                 Bitmap bitmap = null;
                 try {
                     byte[] bytes = readDisk(key);
+                    boolean fromDisk = bytes != null;
                     if (bytes == null) bytes = download(key);
                     if (bytes != null) {
                         bitmap = decode(bytes);
                         if (bitmap != null) {
                             memory.put(key, bitmap);
-                            writeDisk(key, bytes);
+                            if (!fromDisk) writeDisk(key, bytes);
                         }
                     }
                 } catch (Exception e) {
+                    lastError = e.getClass().getSimpleName() + ": " + e.getMessage();
                     if (Log.isLoggable(TAG, Log.WARN)) {
                         Log.w(TAG, "Tile load failed: " + key, e);
                     }
@@ -119,6 +129,10 @@ final class OsmTileCache {
                 });
             }
         });
+    }
+
+    static String getLastError() {
+        return lastError;
     }
 
     void shutdown() {
@@ -136,18 +150,35 @@ final class OsmTileCache {
     private byte[] download(TileKey key) throws IOException {
         int tilesAtZoom = 1 << key.z;
         int wrappedX = ((key.x % tilesAtZoom) + tilesAtZoom) % tilesAtZoom;
-        URL url = new URL("https://tile.openstreetmap.org/" + key.z + "/"
-                + wrappedX + "/" + key.y + ".png");
+        int hostIndex = (key.hashCode() & 0x7fffffff) % TILE_HOSTS.length;
+        IOException lastFailure = null;
+        for (int attempt = 0; attempt < 2; attempt++) {
+            String host = attempt == 0 ? TILE_HOSTS[hostIndex] : TILE_HOSTS[0];
+            if (attempt == 1 && host.equals(TILE_HOSTS[hostIndex])) break;
+            try {
+                return downloadFromHost(host, key.z, wrappedX, key.y);
+            } catch (IOException e) {
+                lastFailure = e;
+            }
+        }
+        if (lastFailure != null) throw lastFailure;
+        throw new IOException("Tile download failed");
+    }
+
+    private byte[] downloadFromHost(String host, int zoom, int x, int y) throws IOException {
+        URL url = new URL("https://" + host + "/" + zoom + "/" + x + "/" + y + ".png");
         HttpURLConnection connection = (HttpURLConnection) url.openConnection();
-        connection.setConnectTimeout(9000);
-        connection.setReadTimeout(12000);
+        connection.setConnectTimeout(8000);
+        connection.setReadTimeout(10000);
         connection.setInstanceFollowRedirects(true);
         connection.setRequestProperty("User-Agent", USER_AGENT);
         connection.setRequestProperty("Accept", "image/png,image/*;q=0.8");
+        connection.setRequestProperty("Connection", "close");
+        InputStream input = null;
         try {
             int code = connection.getResponseCode();
-            if (code < 200 || code >= 300) throw new IOException("HTTP " + code);
-            InputStream input = connection.getInputStream();
+            if (code < 200 || code >= 300) throw new IOException("HTTP " + code + " from " + host);
+            input = connection.getInputStream();
             ByteArrayOutputStream output = new ByteArrayOutputStream();
             byte[] buffer = new byte[8192];
             int count;
@@ -155,9 +186,9 @@ final class OsmTileCache {
                 output.write(buffer, 0, count);
                 if (output.size() > 1024 * 1024) throw new IOException("Tile too large");
             }
-            input.close();
             return output.toByteArray();
         } finally {
+            if (input != null) try { input.close(); } catch (IOException ignored) { }
             connection.disconnect();
         }
     }
@@ -171,7 +202,10 @@ final class OsmTileCache {
             ByteArrayOutputStream output = new ByteArrayOutputStream();
             byte[] buffer = new byte[8192];
             int count;
-            while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+            while ((count = input.read(buffer)) != -1) {
+                output.write(buffer, 0, count);
+                if (output.size() > 1024 * 1024) return null;
+            }
             return output.toByteArray();
         } catch (IOException e) {
             return null;
@@ -212,22 +246,20 @@ final class OsmTileCache {
         File[] files = directory.listFiles();
         if (files == null) return;
         long total = 0L;
-        long[] modified = new long[files.length];
-        for (int i = 0; i < files.length; i++) {
-            total += files[i].length();
-            modified[i] = files[i].lastModified();
-        }
+        for (File file : files) total += file.length();
         if (total <= MAX_DISK_BYTES) return;
-        for (int i = 0; i < files.length; i++) {
-            int oldest = -1;
-            for (int j = 0; j < files.length; j++) {
-                if (files[j] == null) continue;
-                if (oldest == -1 || modified[j] < modified[oldest]) oldest = j;
+        Integer[] order = new Integer[files.length];
+        for (int i = 0; i < files.length; i++) order[i] = i;
+        Arrays.sort(order, new java.util.Comparator<Integer>() {
+            @Override public int compare(Integer left, Integer right) {
+                long a = files[left].lastModified();
+                long b = files[right].lastModified();
+                return a < b ? -1 : a > b ? 1 : 0;
             }
-            if (oldest == -1) break;
-            total -= files[oldest].length();
-            files[oldest].delete();
-            files[oldest] = null;
+        });
+        for (Integer index : order) {
+            total -= files[index].length();
+            files[index].delete();
             if (total <= MAX_DISK_BYTES * 8L / 10L) break;
         }
     }

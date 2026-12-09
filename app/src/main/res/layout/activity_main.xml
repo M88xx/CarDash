@@ -261,6 +261,13 @@
                             style="@style/MapControl"
                             android:text="◎"
                             android:textSize="22sp" />
+
+                        <Button
+                            android:id="@+id/btnRetryMap"
+                            android:tag="control"
+                            style="@style/MapControl"
+                            android:text="↻"
+                            android:textSize="22sp" />
                     </LinearLayout>
 
                     <TextView

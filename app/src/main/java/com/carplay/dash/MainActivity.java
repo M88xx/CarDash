@@ -70,6 +70,10 @@ public class MainActivity extends Activity implements OsmMapView.Listener {
     private static final int REQ_LOCATION = 1;
 
     private WebView ytWeb, browserWeb;
+    private boolean youtubeLoaded;
+    private boolean youtubeExternal;
+    private boolean mapUnavailable;
+    private String lastMapError;
     private SplitLayout contentSplit, sideSplit;
     private FrameLayout mapCard, youtubeCard;
     private View browserPanel, mapOverlay, searchResultsPanel, placeDetailsPanel;
@@ -199,6 +203,7 @@ public class MainActivity extends Activity implements OsmMapView.Listener {
         setContentView(R.layout.activity_main);
 
         prefs = getSharedPreferences("ui", MODE_PRIVATE);
+        youtubeExternal = prefs.getBoolean("youtubeExternal", Build.VERSION.SDK_INT <= 19);
         rootLayout = findViewById(R.id.rootLayout);
         mainRow = (LinearLayout) findViewById(R.id.mainRow);
         dockPanel = findViewById(R.id.dockPanel);
@@ -275,17 +280,23 @@ public class MainActivity extends Activity implements OsmMapView.Listener {
             @Override public void onClick(View view) { setMode(MODE_MAPS); }
         });
         btnYt.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View view) { setMode(MODE_YOUTUBE); }
+            @Override public void onClick(View view) {
+                if (youtubeExternal) openExternalYoutube();
+                else setMode(MODE_YOUTUBE);
+            }
         });
 
         findViewById(R.id.btnReloadMap).setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View view) {
-                mapView.reloadTiles();
-                Toast.makeText(MainActivity.this, "إعادة تحميل بلاطات الخريطة", Toast.LENGTH_SHORT).show();
-            }
+            @Override public void onClick(View view) { reloadMap(); }
+        });
+        findViewById(R.id.btnRetryMap).setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View view) { reloadMap(); }
+        });
+        mapStatus.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View view) { reloadMap(); }
         });
         findViewById(R.id.btnYtHome).setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View view) { ytWeb.loadUrl(YT_URL); }
+            @Override public void onClick(View view) { loadYouTubeHome(); }
         });
         findViewById(R.id.btnSearch).setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View view) { performSearch(); }
@@ -354,7 +365,7 @@ public class MainActivity extends Activity implements OsmMapView.Listener {
         updateCategoryButtons();
 
         setupWebView(ytWeb);
-        ytWeb.loadUrl(YT_URL);
+        setupYouTubeWebView();
         setupSplits();
         setupBrowser();
         setMode(MODE_DASH);
@@ -366,7 +377,6 @@ public class MainActivity extends Activity implements OsmMapView.Listener {
     @Override
     protected void onResume() {
         super.onResume();
-        // لا نستدعي WebView.onPause كي يستمر صوت يوتيوب في الخلفية.
         handler.removeCallbacks(clockTask);
         updateClock();
         scheduleClock();
@@ -374,6 +384,7 @@ public class MainActivity extends Activity implements OsmMapView.Listener {
         updateNetwork();
         if (hasLocationPermission()) startLocationUpdates();
         if (standbyVisible) requestWeather();
+        updateWebViewActivity();
     }
 
     @Override
@@ -381,6 +392,8 @@ public class MainActivity extends Activity implements OsmMapView.Listener {
         super.onPause();
         handler.removeCallbacks(clockTask);
         stopLocationUpdates();
+        if (ytWeb != null) ytWeb.onPause();
+        if (browserWeb != null) browserWeb.onPause();
         try { unregisterReceiver(netReceiver); } catch (IllegalArgumentException ignored) { }
     }
 
@@ -480,6 +493,7 @@ public class MainActivity extends Activity implements OsmMapView.Listener {
     }
 
     private void setMode(int newMode) {
+        if (newMode != MODE_YOUTUBE && customView != null) hideCustomView();
         mode = newMode;
         btnDash.setSelected(mode == MODE_DASH);
         btnMaps.setSelected(mode == MODE_MAPS);
@@ -493,9 +507,47 @@ public class MainActivity extends Activity implements OsmMapView.Listener {
         if (mode == MODE_MAPS) {
             ensureLocationUpdates();
             if (lastLocation != null) mapView.followLocation();
+        } else if (mode == MODE_YOUTUBE && !youtubeLoaded) {
+            youtubeLoaded = true;
+            ytWeb.loadUrl(YT_URL);
         } else {
             searchResultsPanel.setVisibility(View.GONE);
             if (placeDetailsPanel.getVisibility() == View.VISIBLE) closePlaceDetails();
+        }
+        updateWebViewActivity();
+    }
+
+    private void updateWebViewActivity() {
+        if (ytWeb != null) {
+            if (mode == MODE_YOUTUBE && !youtubeExternal) ytWeb.onResume();
+            else ytWeb.onPause();
+        }
+        if (browserWeb != null) {
+            if (browserSlot != BROWSER_OFF) browserWeb.onResume();
+            else browserWeb.onPause();
+        }
+    }
+
+    private void loadYouTubeHome() {
+        if (youtubeExternal) {
+            openExternalYoutube();
+            return;
+        }
+        if (mode != MODE_YOUTUBE) setMode(MODE_YOUTUBE);
+        else ytWeb.loadUrl(YT_URL);
+    }
+
+    private void openExternalYoutube() {
+        try {
+            Intent launch = getPackageManager().getLaunchIntentForPackage("com.google.android.youtube");
+            if (launch != null) {
+                launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(launch);
+                return;
+            }
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(YT_URL)));
+        } catch (ActivityNotFoundException e) {
+            Toast.makeText(this, "ثبّت تطبيق يوتيوب أو متصفحاً لفتحه", Toast.LENGTH_LONG).show();
         }
     }
 
@@ -749,11 +801,26 @@ public class MainActivity extends Activity implements OsmMapView.Listener {
         });
         box.addView(auto);
 
+        CheckBox externalYt = new CheckBox(this);
+        externalYt.setText("فتح يوتيوب في تطبيق YouTube (أخف للأجهزة القديمة)");
+        externalYt.setMinHeight(dp(44));
+        externalYt.setChecked(youtubeExternal);
+        externalYt.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            @Override public void onCheckedChanged(CompoundButton button, boolean checked) {
+                youtubeExternal = checked;
+                prefs.edit().putBoolean("youtubeExternal", checked).apply();
+                if (checked && mode == MODE_YOUTUBE) setMode(MODE_DASH);
+                updateWebViewActivity();
+            }
+        });
+        box.addView(externalYt);
+
         TextView info = new TextView(this);
         info.setText("Android " + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")"
                 + "\nWebView: " + browserWeb.getSettings().getUserAgentString()
-                + "\nLast error: " + lastWebError
-                + "\nMap: OpenStreetMap (native)");
+                + "\nLast web error: " + lastWebError
+                + "\nMap: OpenStreetMap (native)"
+                + "\nMap error: " + (lastMapError == null ? "-" : lastMapError));
         info.setTextSize(13);
         info.setPadding(0, dp(12), 0, 0);
         box.addView(info);
@@ -945,6 +1012,14 @@ public class MainActivity extends Activity implements OsmMapView.Listener {
     }
 
     private void updateLocationStatus(GeoPoint point) {
+        if (mapUnavailable) {
+            mapStatus.setText("الخريطة غير متاحة — اضغط ↻ أو تحقق من الإنترنت");
+            return;
+        }
+        if (point == null) {
+            mapStatus.setText("جارٍ تحديد الموقع…");
+            return;
+        }
         StringBuilder status = new StringBuilder();
         status.append(LocationManager.GPS_PROVIDER.equals(point.provider) ? "GPS" : "شبكة");
         if (point.hasAccuracy && point.accuracy > 0f) {
@@ -1096,9 +1171,26 @@ public class MainActivity extends Activity implements OsmMapView.Listener {
         searchResultsPanel.setVisibility(View.GONE);
     }
 
+    @Override public void onMapAvailable() {
+        mapUnavailable = false;
+        lastMapError = null;
+        updateLocationStatus(lastLocation);
+    }
+
     @Override public void onMapUnavailable() {
-        Toast.makeText(this, "تعذّر تحميل بعض بلاطات الخريطة. تحقق من الإنترنت أو أعد التحميل.",
+        mapUnavailable = true;
+        lastMapError = OsmTileCache.getLastError();
+        updateLocationStatus(lastLocation);
+        Toast.makeText(this, "تعذّر تحميل بلاطات الخريطة. تحقق من الإنترنت ثم اضغط زر ↻.",
                 Toast.LENGTH_LONG).show();
+    }
+
+    private void reloadMap() {
+        mapUnavailable = false;
+        lastMapError = null;
+        mapView.reloadTiles();
+        updateLocationStatus(lastLocation);
+        Toast.makeText(this, "إعادة تحميل بلاطات الخريطة", Toast.LENGTH_SHORT).show();
     }
 
     private void closePlaceDetails() {
@@ -1164,6 +1256,17 @@ public class MainActivity extends Activity implements OsmMapView.Listener {
     }
 
     /* ---------- إعداد WebView ليوتيوب فقط ---------- */
+    private void setupYouTubeWebView() {
+        WebSettings settings = ytWeb.getSettings();
+        settings.setMediaPlaybackRequiresUserGesture(true);
+        settings.setSupportZoom(false);
+        settings.setBuiltInZoomControls(false);
+        settings.setDisplayZoomControls(false);
+        settings.setAllowFileAccess(false);
+        settings.setAllowContentAccess(false);
+        settings.setSaveFormData(false);
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     private void setupWebView(WebView webView) {
         WebSettings settings = webView.getSettings();
@@ -1195,8 +1298,14 @@ public class MainActivity extends Activity implements OsmMapView.Listener {
 
         @Override public void onReceivedSslError(WebView view, SslErrorHandler handler, SslError error) {
             handler.cancel();
+            lastWebError = "SSL: " + error;
             Toast.makeText(MainActivity.this, "خطأ شهادة SSL — تحقق من تاريخ ووقت الجهاز",
                     Toast.LENGTH_LONG).show();
+        }
+
+        @Override public void onReceivedError(WebView view, int errorCode, String description,
+                                              String failingUrl) {
+            lastWebError = description + " (" + errorCode + ")";
         }
     }
 

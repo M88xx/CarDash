@@ -26,6 +26,7 @@ public final class OsmMapView extends View implements OsmTileCache.Listener {
     interface Listener {
         void onFollowModeChanged(boolean following);
         void onPlaceSelected(OsmPlace place);
+        void onMapAvailable();
         void onMapUnavailable();
     }
 
@@ -628,7 +629,11 @@ public final class OsmMapView extends View implements OsmTileCache.Listener {
                 listener.onMapUnavailable();
             }
         } else {
+            boolean hadFailures = !failedTiles.isEmpty();
             failedTiles.remove(key);
+            if (hadFailures && failedTiles.isEmpty() && listener != null) {
+                listener.onMapAvailable();
+            }
         }
         invalidate();
     }
