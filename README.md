@@ -76,3 +76,7 @@ keytool -genkeypair -v -keystore release.p12 -storetype PKCS12 \
 ```
 
 أضف محتوى `release.p12` بعد ترميزه Base64 كسرّ `SIGNING_KEY_BASE64`، وكلمة المرور كسرّ `SIGNING_PASSWORD`. لا ترفع ملف المفتاح إلى المستودع ولا ترسله في المحادثة، واحتفظ بنسخة احتياطية آمنة لأن التحديثات الرسمية تحتاج المفتاح نفسه.
+
+### إعداد تلقائي على Windows
+
+شغّل `scripts/setup-signing.cmd`. السكربت يبحث عن `keytool` في Android Studio أو JDK، ويولّد مفتاح PKCS12 وكلمة مرور قوية عشوائية داخل `%USERPROFILE%\CarDashSigning`، ثم يحاول إضافة السرّين عبر GitHub CLI. إذا لم يكن GitHub CLI متاحاً أو مخوّلاً، يفتح صفحة الأسرار وينسخ كل قيمة إلى الحافظة بالترتيب. لا يطبع السكربت المفتاح أو كلمة المرور.
