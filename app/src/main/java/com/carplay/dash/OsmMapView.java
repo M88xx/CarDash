@@ -167,7 +167,10 @@ public final class OsmMapView extends View implements OsmTileCache.Listener {
             }
         }
         targetBearing = newBearing;
-        hasBearing = location.hasBearing || (previous != null && distanceMoved(previous, location) > 2f);
+        boolean movedFarEnoughForBearing = previous != null
+                && OsmGeocoder.distanceMeters(previous.latitude, previous.longitude,
+                        location.latitude, location.longitude) > 2f;
+        hasBearing = location.hasBearing || movedFarEnoughForBearing;
 
         if (following) {
             handler.removeCallbacks(locationAnimation);
@@ -176,7 +179,7 @@ public final class OsmMapView extends View implements OsmTileCache.Listener {
             displayBearing = targetBearing;
             setCenter(location.latitude, location.longitude);
             initializedFromLocation = true;
-        } else if (distanceMoved(new GeoPoint(displayLatitude, displayLongitude), location) > 0.2d) {
+        } else if (distanceMoved(new GeoPoint(displayLatitude, displayLongitude), location)) {
             animateLocation(location);
         }
         invalidate();
