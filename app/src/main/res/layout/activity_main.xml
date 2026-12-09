@@ -219,7 +219,7 @@
                         android:layout_marginBottom="6dp"
                         android:layout_weight="1"
                         android:background="@drawable/btn_shortcut"
-                        android:text="فتح تطبيق خرائط جوجل"
+                        android:text="فتح خرائط جوجل"
                         android:textColor="#FFFFFF"
                         android:textSize="16sp" />
 

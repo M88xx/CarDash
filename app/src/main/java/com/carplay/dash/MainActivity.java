@@ -400,6 +400,11 @@ public class MainActivity extends Activity {
                 .setTitle("الإعدادات")
                 .setView(scroll)
                 .setPositiveButton("تم", null)
+                .setNegativeButton("فحص GPS", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        checkGps();
+                    }
+                })
                 .setNeutralButton("المقاسات الافتراضية", new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface dialog, int which) {
                         prefs.edit().remove("split").remove("video").apply();
@@ -442,17 +447,30 @@ public class MainActivity extends Activity {
 
     /* ---------- فتح تطبيق Google Maps الرسمي ---------- */
     private void openGoogleMapsApp() {
+        Intent i = getPackageManager().getLaunchIntentForPackage(GMAPS_PKG);
+        if (i == null) {
+            // التطبيق غير مثبت: نفتح الخرائط في متصفح الشاشة
+            i = new Intent(Intent.ACTION_VIEW, Uri.parse(MAPS_URL));
+        }
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         try {
-            Intent i = getPackageManager().getLaunchIntentForPackage(GMAPS_PKG);
-            if (i == null) {
-                i = new Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q="));
-                i.setPackage(GMAPS_PKG);
-            }
-            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             startActivity(i); // صوت يوتيوب يستمر لأننا لا نوقف الـ WebView
         } catch (ActivityNotFoundException e) {
-            Toast.makeText(this, "تطبيق خرائط جوجل غير مثبت", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "لا يوجد متصفح في الشاشة", Toast.LENGTH_LONG).show();
         }
+    }
+
+    private void checkGps() {
+        if (Build.VERSION.SDK_INT >= 23
+                && checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)
+                != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION}, REQ_LOCATION);
+            Toast.makeText(this, "اضغط سماح، ثم افتح فحص GPS مرة ثانية", Toast.LENGTH_LONG).show();
+            return;
+        }
+        GpsCheck.show(this);
     }
 
     /* ---------- إعداد الـ WebView ---------- */
