@@ -29,16 +29,19 @@ final class OsmTileCache {
     private static final String USER_AGENT =
             "CarDash/1.1 (personal Android navigation; OpenStreetMap)";
     private static final long MAX_DISK_BYTES = 32L * 1024L * 1024L;
-    private static final String[] TILE_HOSTS = {
-            "tile.openstreetmap.org",
-            "a.tile.openstreetmap.org",
-            "b.tile.openstreetmap.org",
-            "c.tile.openstreetmap.org"
-    };
+    private static final String OSM_HOST = "tile.openstreetmap.org";
+    private static final String ESRI_HOST = "server.arcgisonline.com";
+    private static final String ESRI_PATH =
+            "/ArcGIS/rest/services/World_Street_Map/MapServer/tile/";
     private static volatile String lastError;
+    private static volatile long osmRetryAfter;
 
     interface Listener {
         void onTileFinished(TileKey key, Bitmap bitmap);
+    }
+
+    interface DiagnosticsCallback {
+        void onResult(String report);
     }
 
     static final class TileKey {
@@ -88,7 +91,7 @@ final class OsmTileCache {
                 return value.getRowBytes() * value.getHeight();
             }
         };
-        directory = new File(this.context.getCacheDir(), "osm_tiles_v1");
+        directory = new File(this.context.getCacheDir(), "osm_tiles_v2");
         if (!directory.exists() && !directory.mkdirs()) {
             Log.w(TAG, "Unable to create tile cache directory");
         }
@@ -106,12 +109,20 @@ final class OsmTileCache {
                 try {
                     byte[] bytes = readDisk(key);
                     boolean fromDisk = bytes != null;
+                    if (fromDisk) {
+                        bitmap = decode(bytes);
+                        if (bitmap == null) {
+                            deleteDisk(key);
+                            bytes = null;
+                            fromDisk = false;
+                        }
+                    }
                     if (bytes == null) bytes = download(key);
                     if (bytes != null) {
-                        bitmap = decode(bytes);
+                        if (bitmap == null) bitmap = decode(bytes);
                         if (bitmap != null) {
                             memory.put(key, bitmap);
-                            if (!fromDisk) writeDisk(key, bytes);
+                            if (!fromDisk) writeDisk(key, bytes, lastProvider);
                         }
                     }
                 } catch (Exception e) {
@@ -135,6 +146,23 @@ final class OsmTileCache {
         return lastError;
     }
 
+    void diagnose(final DiagnosticsCallback callback) {
+        Thread thread = new Thread(new Runnable() {
+            @Override public void run() {
+                StringBuilder report = new StringBuilder();
+                report.append("OSM: ").append(testUrl("https://" + OSM_HOST
+                        + "/3/4/2.png")).append('\n');
+                report.append("Esri: ").append(testUrl("https://" + ESRI_HOST
+                        + ESRI_PATH + "3/2/4")).append('\n');
+                final String result = report.toString();
+                handler.post(new Runnable() {
+                    @Override public void run() { callback.onResult(result); }
+                });
+            }
+        }, "CarDash-map-diagnostics");
+        thread.start();
+    }
+
     void shutdown() {
         executor.shutdownNow();
         memory.evictAll();
@@ -147,29 +175,46 @@ final class OsmTileCache {
         return BitmapFactory.decodeByteArray(bytes, 0, bytes.length, options);
     }
 
+    private volatile String lastProvider = "osm";
+
     private byte[] download(TileKey key) throws IOException {
         int tilesAtZoom = 1 << key.z;
         int wrappedX = ((key.x % tilesAtZoom) + tilesAtZoom) % tilesAtZoom;
-        int hostIndex = (key.hashCode() & 0x7fffffff) % TILE_HOSTS.length;
         IOException lastFailure = null;
-        for (int attempt = 0; attempt < 2; attempt++) {
-            String host = attempt == 0 ? TILE_HOSTS[hostIndex] : TILE_HOSTS[0];
-            if (attempt == 1 && host.equals(TILE_HOSTS[hostIndex])) break;
+        if (System.currentTimeMillis() >= osmRetryAfter) {
             try {
-                return downloadFromHost(host, key.z, wrappedX, key.y);
+                byte[] bytes = downloadUrl("https://" + OSM_HOST + "/" + key.z + "/"
+                        + wrappedX + "/" + key.y + ".png");
+                lastProvider = "osm";
+                osmRetryAfter = 0L;
+                return bytes;
             } catch (IOException e) {
                 lastFailure = e;
+                // لا نكرر فشل TLS/HTTP على كل بلاطة؛ نجرّب OSM لاحقاً بعد خمس دقائق.
+                osmRetryAfter = System.currentTimeMillis() + 5 * 60 * 1000L;
             }
         }
-        if (lastFailure != null) throw lastFailure;
-        throw new IOException("Tile download failed");
+        try {
+            byte[] bytes = downloadUrl("https://" + ESRI_HOST + ESRI_PATH + key.z + "/"
+                    + key.y + "/" + wrappedX);
+            lastProvider = "esri";
+            return bytes;
+        } catch (IOException e) {
+            if (lastFailure != null) {
+                IOException combined = new IOException(lastFailure.getMessage()
+                        + "; Esri: " + e.getMessage());
+                combined.initCause(e);
+                throw combined;
+            }
+            throw e;
+        }
     }
 
-    private byte[] downloadFromHost(String host, int zoom, int x, int y) throws IOException {
-        URL url = new URL("https://" + host + "/" + zoom + "/" + x + "/" + y + ".png");
+    private byte[] downloadUrl(String urlText) throws IOException {
+        URL url = new URL(urlText);
         HttpURLConnection connection = (HttpURLConnection) url.openConnection();
-        connection.setConnectTimeout(8000);
-        connection.setReadTimeout(10000);
+        connection.setConnectTimeout(6000);
+        connection.setReadTimeout(8000);
         connection.setInstanceFollowRedirects(true);
         connection.setRequestProperty("User-Agent", USER_AGENT);
         connection.setRequestProperty("Accept", "image/png,image/*;q=0.8");
@@ -177,7 +222,7 @@ final class OsmTileCache {
         InputStream input = null;
         try {
             int code = connection.getResponseCode();
-            if (code < 200 || code >= 300) throw new IOException("HTTP " + code + " from " + host);
+            if (code < 200 || code >= 300) throw new IOException("HTTP " + code);
             input = connection.getInputStream();
             ByteArrayOutputStream output = new ByteArrayOutputStream();
             byte[] buffer = new byte[8192];
@@ -193,8 +238,34 @@ final class OsmTileCache {
         }
     }
 
+    private String testUrl(String urlText) {
+        HttpURLConnection connection = null;
+        InputStream input = null;
+        try {
+            connection = (HttpURLConnection) new URL(urlText).openConnection();
+            connection.setConnectTimeout(6000);
+            connection.setReadTimeout(8000);
+            connection.setInstanceFollowRedirects(true);
+            connection.setRequestProperty("User-Agent", USER_AGENT);
+            connection.setRequestProperty("Connection", "close");
+            int code = connection.getResponseCode();
+            if (code < 200 || code >= 300) return "فشل HTTP " + code;
+            input = connection.getInputStream();
+            byte[] buffer = new byte[16];
+            int read = input.read(buffer);
+            return read > 0 ? "متصل (" + code + ")" : "استجابة فارغة";
+        } catch (Exception e) {
+            return e.getClass().getSimpleName() + ": " + e.getMessage();
+        } finally {
+            if (input != null) try { input.close(); } catch (IOException ignored) { }
+            if (connection != null) connection.disconnect();
+        }
+    }
+
     private byte[] readDisk(TileKey key) {
-        File file = new File(directory, key.z + "_" + key.x + "_" + key.y + ".png");
+        String name = key.z + "_" + key.x + "_" + key.y + ".png";
+        File file = new File(directory, "osm_" + name);
+        if (!file.isFile()) file = new File(directory, "esri_" + name);
         if (!file.isFile()) return null;
         FileInputStream input = null;
         try {
@@ -214,9 +285,16 @@ final class OsmTileCache {
         }
     }
 
-    private void writeDisk(TileKey key, byte[] bytes) {
+    private void deleteDisk(TileKey key) {
+        String name = key.z + "_" + key.x + "_" + key.y + ".png";
+        new File(directory, "osm_" + name).delete();
+        new File(directory, "esri_" + name).delete();
+    }
+
+    private void writeDisk(TileKey key, byte[] bytes, String provider) {
         synchronized (diskLock) {
-            File target = new File(directory, key.z + "_" + key.x + "_" + key.y + ".png");
+            File target = new File(directory, provider + "_" + key.z + "_"
+                    + key.x + "_" + key.y + ".png");
             File temporary = new File(directory, target.getName() + ".tmp");
             FileOutputStream output = null;
             try {

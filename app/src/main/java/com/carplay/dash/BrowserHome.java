@@ -143,6 +143,7 @@ final class BrowserHome {
         String json = prefs.getString(KEY, null);
         if (json == null) {
             items.add(new String[]{"Google", "https://www.google.com"});
+            items.add(new String[]{"YouTube", "https://m.youtube.com"});
             return;
         }
         try {

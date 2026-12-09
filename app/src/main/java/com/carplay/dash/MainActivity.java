@@ -27,6 +27,8 @@ import android.net.http.SslError;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
+import android.provider.Settings;
+import android.util.Log;
 import android.text.format.DateFormat;
 import android.view.KeyEvent;
 import android.view.View;
@@ -71,7 +73,7 @@ public class MainActivity extends Activity implements OsmMapView.Listener {
 
     private WebView ytWeb, browserWeb;
     private boolean youtubeLoaded;
-    private boolean youtubeExternal;
+    private boolean useChrome;
     private boolean mapUnavailable;
     private String lastMapError;
     private SplitLayout contentSplit, sideSplit;
@@ -203,7 +205,8 @@ public class MainActivity extends Activity implements OsmMapView.Listener {
         setContentView(R.layout.activity_main);
 
         prefs = getSharedPreferences("ui", MODE_PRIVATE);
-        youtubeExternal = prefs.getBoolean("youtubeExternal", Build.VERSION.SDK_INT <= 19);
+        useChrome = prefs.getBoolean("useChrome",
+                prefs.getBoolean("youtubeExternal", true));
         rootLayout = findViewById(R.id.rootLayout);
         mainRow = (LinearLayout) findViewById(R.id.mainRow);
         dockPanel = findViewById(R.id.dockPanel);
@@ -281,7 +284,7 @@ public class MainActivity extends Activity implements OsmMapView.Listener {
         });
         btnYt.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View view) {
-                if (youtubeExternal) openExternalYoutube();
+                if (useChrome) openYouTube();
                 else setMode(MODE_YOUTUBE);
             }
         });
@@ -294,6 +297,12 @@ public class MainActivity extends Activity implements OsmMapView.Listener {
         });
         mapStatus.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View view) { reloadMap(); }
+        });
+        mapStatus.setOnLongClickListener(new View.OnLongClickListener() {
+            @Override public boolean onLongClick(View view) {
+                showDiagnostics();
+                return true;
+            }
         });
         findViewById(R.id.btnYtHome).setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View view) { loadYouTubeHome(); }
@@ -519,7 +528,7 @@ public class MainActivity extends Activity implements OsmMapView.Listener {
 
     private void updateWebViewActivity() {
         if (ytWeb != null) {
-            if (mode == MODE_YOUTUBE && !youtubeExternal) ytWeb.onResume();
+            if (mode == MODE_YOUTUBE && !useChrome) ytWeb.onResume();
             else ytWeb.onPause();
         }
         if (browserWeb != null) {
@@ -529,15 +538,16 @@ public class MainActivity extends Activity implements OsmMapView.Listener {
     }
 
     private void loadYouTubeHome() {
-        if (youtubeExternal) {
-            openExternalYoutube();
+        if (useChrome) {
+            openYouTube();
             return;
         }
         if (mode != MODE_YOUTUBE) setMode(MODE_YOUTUBE);
         else ytWeb.loadUrl(YT_URL);
     }
 
-    private void openExternalYoutube() {
+    private void openYouTube() {
+        if (ExternalBrowser.open(this, YT_URL) == ExternalBrowser.Result.CHROME) return;
         try {
             Intent launch = getPackageManager().getLaunchIntentForPackage("com.google.android.youtube");
             if (launch != null) {
@@ -545,10 +555,9 @@ public class MainActivity extends Activity implements OsmMapView.Listener {
                 startActivity(launch);
                 return;
             }
-            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(YT_URL)));
-        } catch (ActivityNotFoundException e) {
-            Toast.makeText(this, "ثبّت تطبيق يوتيوب أو متصفحاً لفتحه", Toast.LENGTH_LONG).show();
-        }
+        } catch (ActivityNotFoundException ignored) { }
+        Toast.makeText(this, "Chrome غير مثبت. ثبّت/حدّث Chrome أو عطّل خيار Chrome من الإعدادات.",
+                Toast.LENGTH_LONG).show();
     }
 
     /* ---------- شاشة التوقف ---------- */
@@ -703,6 +712,14 @@ public class MainActivity extends Activity implements OsmMapView.Listener {
 
     private void openUrl(String url) {
         hideKeyboard();
+        if (useChrome) {
+            if (ExternalBrowser.open(this, url) == ExternalBrowser.Result.CHROME) {
+                setBrowserSlot(BROWSER_OFF);
+                return;
+            }
+            Toast.makeText(this, "Chrome غير مثبت؛ تم استخدام WebView القديم. ثبّت Chrome لنتيجة أفضل.",
+                    Toast.LENGTH_LONG).show();
+        }
         bookmarksView.setVisibility(View.GONE);
         browserWeb.setVisibility(View.VISIBLE);
         urlView.setText(url);
@@ -802,22 +819,31 @@ public class MainActivity extends Activity implements OsmMapView.Listener {
         box.addView(auto);
 
         CheckBox externalYt = new CheckBox(this);
-        externalYt.setText("فتح يوتيوب في تطبيق YouTube (أخف للأجهزة القديمة)");
+        externalYt.setText("استخدام Chrome/Custom Tabs ليوتيوب والمتصفح (موصى به)");
         externalYt.setMinHeight(dp(44));
-        externalYt.setChecked(youtubeExternal);
+        externalYt.setChecked(useChrome);
         externalYt.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
             @Override public void onCheckedChanged(CompoundButton button, boolean checked) {
-                youtubeExternal = checked;
-                prefs.edit().putBoolean("youtubeExternal", checked).apply();
+                useChrome = checked;
+                prefs.edit().putBoolean("useChrome", checked).apply();
                 if (checked && mode == MODE_YOUTUBE) setMode(MODE_DASH);
                 updateWebViewActivity();
             }
         });
         box.addView(externalYt);
 
+        Button diagnostics = new Button(this);
+        diagnostics.setText("تشخيص الخريطة والموقع والمتصفح");
+        diagnostics.setMinHeight(dp(44));
+        diagnostics.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View view) { showDiagnostics(); }
+        });
+        box.addView(diagnostics);
+
         TextView info = new TextView(this);
         info.setText("Android " + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")"
                 + "\nWebView: " + browserWeb.getSettings().getUserAgentString()
+                + "\nChrome: " + (ExternalBrowser.isChromeInstalled(this) ? "مثبت" : "غير مثبت")
                 + "\nLast web error: " + lastWebError
                 + "\nMap: OpenStreetMap (native)"
                 + "\nMap error: " + (lastMapError == null ? "-" : lastMapError));
@@ -876,14 +902,84 @@ public class MainActivity extends Activity implements OsmMapView.Listener {
         box.addView(group);
     }
 
+    private void showDiagnostics() {
+        final TextView report = new TextView(this);
+        report.setTextSize(13f);
+        report.setPadding(dp(18), dp(12), dp(18), dp(12));
+        report.setTextIsSelectable(true);
+        final String basics = "Android " + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")"
+                + "\nChrome: " + (ExternalBrowser.isChromeInstalled(this) ? "مثبت" : "غير مثبت")
+                + "\nWebView: " + browserWeb.getSettings().getUserAgentString()
+                + "\n\n" + locationDiagnostics()
+                + "\n\nجارٍ اختبار خوادم البلاطات…";
+        report.setText(basics);
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(report);
+        final AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("تشخيص CarDash")
+                .setView(scroll)
+                .setPositiveButton("إعدادات الموقع", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int which) {
+                        try {
+                            startActivity(new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS));
+                        } catch (ActivityNotFoundException ignored) {
+                            Toast.makeText(MainActivity.this, "إعدادات الموقع غير متاحة",
+                                    Toast.LENGTH_SHORT).show();
+                        }
+                    }
+                })
+                .setNegativeButton("تم", null)
+                .setNeutralButton("نسخ", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int which) {
+                        ClipboardManager clipboard = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                        clipboard.setPrimaryClip(ClipData.newPlainText("CarDash diagnostics",
+                                report.getText().toString()));
+                        Toast.makeText(MainActivity.this, "تم نسخ التشخيص", Toast.LENGTH_SHORT).show();
+                    }
+                })
+                .show();
+        ThemeManager.applyDialog(dialog);
+        Fonts.apply(dialog.getWindow().getDecorView());
+        mapView.diagnose(new OsmTileCache.DiagnosticsCallback() {
+            @Override public void onResult(String result) {
+                if (destroyed || isFinishing()) return;
+                report.setText(basics.replace("جارٍ اختبار خوادم البلاطات…", result));
+            }
+        });
+    }
+
+    private String locationDiagnostics() {
+        StringBuilder text = new StringBuilder("الموقع:");
+        text.append("\nإذن دقيق: ").append(hasFineLocationPermission());
+        text.append("\nإذن عام: ").append(hasLocationPermission());
+        LocationManager manager = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
+        if (manager == null) {
+            text.append("\nخدمة الموقع غير متاحة");
+            return text.toString();
+        }
+        List<String> providers = manager.getAllProviders();
+        text.append("\nGPS موجود: ").append(providers.contains(LocationManager.GPS_PROVIDER));
+        text.append("، مفعّل: ").append(manager.isProviderEnabled(LocationManager.GPS_PROVIDER));
+        text.append("\nNetwork موجود: ").append(providers.contains(LocationManager.NETWORK_PROVIDER));
+        text.append("، مفعّل: ").append(manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER));
+        if (lastLocation != null) {
+            text.append("\nآخر موقع: ").append(String.format(Locale.US, "%.6f, %.6f",
+                    lastLocation.latitude, lastLocation.longitude));
+            if (lastLocation.hasAccuracy) {
+                text.append("\nالدقة: ").append(Math.round(lastLocation.accuracy)).append(" م");
+            }
+        } else {
+            text.append("\nلم يصل أي موقع بعد. على المحاكي استخدم Extended Controls → Location.");
+        }
+        return text.toString();
+    }
+
     private void checkGps() {
-        if (Build.VERSION.SDK_INT >= 23
-                && checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)
-                != PackageManager.PERMISSION_GRANTED) {
+        if (!hasLocationPermission()) {
             requestPermissions(new String[]{
                     Manifest.permission.ACCESS_FINE_LOCATION,
                     Manifest.permission.ACCESS_COARSE_LOCATION}, REQ_LOCATION);
-            Toast.makeText(this, "اضغط سماح، ثم افتح فحص GPS مرة ثانية", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "اضغط سماح، ثم افتح فحص الموقع مرة ثانية", Toast.LENGTH_LONG).show();
             return;
         }
         GpsCheck.show(this);
@@ -924,22 +1020,24 @@ public class MainActivity extends Activity implements OsmMapView.Listener {
         locationManager = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
         if (locationManager == null) return;
         boolean started = false;
-        try {
-            List<String> providers = locationManager.getAllProviders();
-            if (hasFineLocationPermission() && providers.contains(LocationManager.GPS_PROVIDER)) {
+        List<String> providers = locationManager.getAllProviders();
+        if (hasFineLocationPermission() && providers.contains(LocationManager.GPS_PROVIDER)) {
+            try {
                 locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER,
                         1000L, 2f, locationListener);
                 started = true;
-            }
-            if (providers.contains(LocationManager.NETWORK_PROVIDER)) {
+            } catch (SecurityException e) {
+                Log.w("CarDash", "GPS permission denied", e);
+            } catch (IllegalArgumentException ignored) { }
+        }
+        if (providers.contains(LocationManager.NETWORK_PROVIDER)) {
+            try {
                 locationManager.requestLocationUpdates(LocationManager.NETWORK_PROVIDER,
                         5000L, 10f, locationListener);
                 started = true;
-            }
-        } catch (SecurityException e) {
-            Toast.makeText(this, "إذن الموقع غير متاح", Toast.LENGTH_SHORT).show();
-        } catch (IllegalArgumentException e) {
-            // قد لا يكون مزود الموقع مفعّلاً على بعض أجهزة السيارة.
+            } catch (SecurityException e) {
+                Log.w("CarDash", "Network location permission denied", e);
+            } catch (IllegalArgumentException ignored) { }
         }
         locationUpdatesStarted = started;
         if (started) {

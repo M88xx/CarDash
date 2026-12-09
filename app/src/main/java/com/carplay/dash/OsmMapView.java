@@ -255,6 +255,10 @@ public final class OsmMapView extends View implements OsmTileCache.Listener {
         invalidate();
     }
 
+    void diagnose(OsmTileCache.DiagnosticsCallback callback) {
+        tileCache.diagnose(callback);
+    }
+
     void shutdown() {
         destroyed = true;
         handler.removeCallbacksAndMessages(null);
@@ -400,7 +404,6 @@ public final class OsmMapView extends View implements OsmTileCache.Listener {
                 Bitmap bitmap = tileCache.getFromMemory(key);
                 if (bitmap != null && !bitmap.isRecycled()) {
                     canvas.drawBitmap(bitmap, drawX, drawY, tilePaint);
-                    errorNotified = false;
                 } else {
                     canvas.drawRect(drawX, drawY, drawX + TILE_SIZE, drawY + TILE_SIZE,
                             placeholderPaint);
@@ -472,7 +475,7 @@ public final class OsmMapView extends View implements OsmTileCache.Listener {
     }
 
     private void drawAttribution(Canvas canvas) {
-        String text = "© OpenStreetMap contributors";
+        String text = "© OpenStreetMap contributors • Esri, HERE, Garmin, GIS User Community";
         float padding = 6f * density;
         float x = getWidth() - padding - attributionPaint.measureText(text);
         float y = getHeight() - padding;
