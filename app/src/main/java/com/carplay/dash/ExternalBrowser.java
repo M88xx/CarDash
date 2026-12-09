@@ -28,7 +28,6 @@ final class ExternalBrowser {
         CustomTabsIntent.Builder builder = new CustomTabsIntent.Builder();
         builder.setToolbarColor(0xFF141414);
         builder.setShowTitle(true);
-        builder.setUrlBarHidingEnabled(true);
         CustomTabsIntent customTabsIntent = builder.build();
         customTabsIntent.intent.putExtra(Intent.EXTRA_REFERRER,
                 Uri.parse("android-app://" + activity.getPackageName()));
