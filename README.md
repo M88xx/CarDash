@@ -60,3 +60,19 @@ gradle :app:assembleRelease
 ```
 
 عند البناء عبر GitHub Actions يُقرأ مفتاح التوقيع من `SIGNING_KEY_BASE64` وكلمة المرور من `SIGNING_PASSWORD`، ولا يُخزّنان في المستودع.
+
+## النشر في GitHub Releases
+
+يمكن تشغيل workflow يدوياً من فرع `arena/cb7fb2c0-cardash` عبر **Actions → Build APK → Run workflow**:
+
+- بدون أسرار توقيع: يُنشأ إصدار `Preview` يحتوي `CarDash-Preview.apk` موقّعاً بمفتاح Debug وقابلاً للتثبيت.
+- بعد إضافة `SIGNING_KEY_BASE64` و`SIGNING_PASSWORD` إلى GitHub Secrets: يُنشأ إصدار رسمي يحتوي `CarDash.apk` موقّعاً بمفتاح Release.
+
+لإنشاء مفتاح Release بصيغة PKCS12 والاسم البديل `cardash`:
+
+```bash
+keytool -genkeypair -v -keystore release.p12 -storetype PKCS12 \
+  -alias cardash -keyalg RSA -keysize 2048 -validity 10000
+```
+
+أضف محتوى `release.p12` بعد ترميزه Base64 كسرّ `SIGNING_KEY_BASE64`، وكلمة المرور كسرّ `SIGNING_PASSWORD`. لا ترفع ملف المفتاح إلى المستودع ولا ترسله في المحادثة، واحتفظ بنسخة احتياطية آمنة لأن التحديثات الرسمية تحتاج المفتاح نفسه.

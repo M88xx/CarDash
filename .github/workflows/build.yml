@@ -52,11 +52,29 @@ jobs:
           path: app/build/outputs/apk/*/*.apk
 
       - name: Publish release
-        if: github.ref == 'refs/heads/main' && env.SIGNING_KEY_FILE != ''
+        if: >-
+          (github.ref == 'refs/heads/main' && env.SIGNING_KEY_FILE != '') ||
+          (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/arena/cb7fb2c0-cardash')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp app/build/outputs/apk/release/app-release.apk CarDash.apk
-          TAG="v1.${{ github.run_number }}"
-          gh release create "$TAG" CarDash.apk --target "$GITHUB_SHA" --title "CarDash $TAG" --notes "ثبّت ملف CarDash.apk" \
-            || gh release upload "$TAG" CarDash.apk --clobber
+          if [ -n "$SIGNING_KEY_FILE" ]; then
+            cp app/build/outputs/apk/release/app-release.apk CarDash.apk
+            ASSET="CarDash.apk"
+            TAG="v1.${GITHUB_RUN_NUMBER}"
+            TITLE="CarDash $TAG"
+            NOTES="نسخة موقّعة رسمياً. ثبّت ملف CarDash.apk."
+            PRERELEASE=()
+          else
+            cp app/build/outputs/apk/debug/app-debug.apk CarDash-Preview.apk
+            ASSET="CarDash-Preview.apk"
+            TAG="v1.${GITHUB_RUN_NUMBER}-preview"
+            TITLE="CarDash Preview $TAG"
+            NOTES="نسخة تجريبية موقّعة بمفتاح Debug. قد تحتاج إعادة تثبيت عند تحديثها لأن مفتاح Debug ليس ثابتاً."
+            PRERELEASE=(--prerelease)
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$ASSET" --clobber
+          else
+            gh release create "$TAG" "$ASSET" --target "$GITHUB_SHA" --title "$TITLE" --notes "$NOTES" "${PRERELEASE[@]}"
+          fi
