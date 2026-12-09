@@ -44,16 +44,7 @@ jobs:
       - name: Build APK
         env:
           SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
-        run: |
-          set -o pipefail
-          gradle assembleDebug assembleRelease --no-daemon --stacktrace 2>&1 | tee "$RUNNER_TEMP/cardash-build.log"
-
-      - name: Report Gradle failure
-        if: failure()
-        run: |
-          grep -E "error:|FAILURE:|What went wrong|Execution failed|Caused by:" "$RUNNER_TEMP/cardash-build.log" | head -20 | while IFS= read -r line; do
-            echo "::error::$line"
-          done
+        run: gradle assembleDebug assembleRelease --no-daemon
 
       - uses: actions/upload-artifact@v4
         with:
