@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- مقبض السحب بين يوتيوب والأزرار (فوق/تحت) -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:top="6dp" android:bottom="6dp" android:left="@dimen/grip_inset_v" android:right="@dimen/grip_inset_v">
+        <shape android:shape="rectangle">
+            <solid android:color="#8E8E93" />
+            <corners android:radius="3dp" />
+        </shape>
+    </item>
+</layer-list>

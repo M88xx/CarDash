@@ -9,7 +9,7 @@
         android:layout_height="match_parent"
         android:orientation="horizontal">
 
-        <!-- ============ Dock ============ -->
+        <!-- ============ Dock (الشريط الجانبي - يسار) ============ -->
         <LinearLayout
             android:layout_width="76dp"
             android:layout_height="match_parent"
@@ -35,6 +35,15 @@
                     android:textStyle="bold" />
 
                 <TextView
+                    android:id="@+id/dateView"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:gravity="center"
+                    android:textColor="#AEAEB2"
+                    android:textSize="12sp" />
+
+                <TextView
                     android:id="@+id/netView"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
@@ -53,38 +62,48 @@
 
                 <com.carplay.dash.DockIcon
                     android:id="@+id/btnDash"
-                    android:layout_width="48dp"
-                    android:layout_height="48dp"
-                    android:layout_marginBottom="14dp" />
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:layout_marginBottom="6dp" />
 
                 <com.carplay.dash.DockIcon
                     android:id="@+id/btnMaps"
-                    android:layout_width="48dp"
-                    android:layout_height="48dp"
-                    android:layout_marginBottom="14dp" />
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:layout_marginBottom="6dp" />
 
                 <com.carplay.dash.DockIcon
                     android:id="@+id/btnYoutube"
-                    android:layout_width="48dp"
-                    android:layout_height="48dp" />
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:layout_marginBottom="6dp" />
+
+                <com.carplay.dash.DockIcon
+                    android:id="@+id/btnBrowser"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:layout_marginBottom="6dp" />
+
+                <com.carplay.dash.DockIcon
+                    android:id="@+id/btnSettings"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp" />
             </LinearLayout>
         </LinearLayout>
 
         <!-- ============ منطقة المحتوى ============ -->
-        <LinearLayout
+        <com.carplay.dash.SplitLayout
             android:id="@+id/contentRow"
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="1"
-            android:orientation="horizontal"
             android:padding="10dp">
 
-            <!-- بطاقة الخريطة الأصلية الخفيفة -->
+            <!-- بطاقة الخرائط -->
             <com.carplay.dash.RoundedFrameLayout
                 android:id="@+id/mapCard"
-                android:layout_width="0dp"
+                android:layout_width="match_parent"
                 android:layout_height="match_parent"
-                android:layout_weight="62"
                 android:background="@drawable/card_bg">
 
                 <com.carplay.dash.OsmMapView
@@ -370,22 +389,128 @@
                         </LinearLayout>
                     </LinearLayout>
                 </FrameLayout>
+
+                <LinearLayout
+                    android:id="@+id/browserPanel"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:background="#1C1C1E"
+                    android:clickable="true"
+                    android:orientation="vertical"
+                    android:visibility="gone">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="44dp"
+                        android:orientation="horizontal"
+                        android:paddingLeft="8dp"
+                        android:paddingRight="8dp">
+
+                        <Button
+                            android:id="@+id/btnBrowserBack"
+                            android:layout_width="36dp"
+                            android:padding="0dp"
+                            android:layout_height="match_parent"
+                            android:background="@drawable/btn_shortcut"
+                            android:layout_marginRight="4dp"
+                            android:text="‹"
+                            android:textColor="#FFFFFF"
+                            android:textSize="18sp" />
+                        <Button
+                            android:id="@+id/btnBrowserReload"
+                            android:layout_width="36dp"
+                            android:padding="0dp"
+                            android:layout_height="match_parent"
+                            android:background="@drawable/btn_shortcut"
+                            android:layout_marginRight="4dp"
+                            android:text="↻"
+                            android:textColor="#FFFFFF"
+                            android:textSize="18sp" />
+
+                        <Button
+                            android:id="@+id/btnBrowserHome"
+                            android:layout_width="64dp"
+                            android:padding="0dp"
+                            android:layout_height="match_parent"
+                            android:background="@drawable/btn_shortcut"
+                            android:layout_marginRight="4dp"
+                            android:text="المفضلة"
+                            android:textColor="#FFFFFF"
+                            android:textSize="13sp" />
+
+                        <Button
+                            android:id="@+id/btnBrowserStar"
+                            android:layout_width="36dp"
+                            android:padding="0dp"
+                            android:layout_height="match_parent"
+                            android:background="@drawable/btn_shortcut"
+                            android:layout_marginRight="4dp"
+                            android:text="★"
+                            android:textColor="#FFFFFF"
+                            android:textSize="18sp" />
+
+                        <EditText
+                            android:id="@+id/urlView"
+                            android:layout_width="0dp"
+                            android:layout_height="match_parent"
+                            android:layout_weight="1"
+                            android:hint="ابحث أو اكتب عنواناً"
+                            android:imeOptions="actionGo|flagNoExtractUi"
+                            android:inputType="textUri"
+                            android:selectAllOnFocus="true"
+                            android:singleLine="true"
+                            android:textColor="#FFFFFF"
+                            android:textColorHint="#8E8E93"
+                            android:textSize="14sp" />
+
+                        <Button
+                            android:id="@+id/btnBrowserClose"
+                            android:layout_width="36dp"
+                            android:padding="0dp"
+                            android:layout_height="match_parent"
+                            android:background="@drawable/btn_shortcut"
+                            android:layout_marginRight="4dp"
+                            android:text="✕"
+                            android:textColor="#FFFFFF"
+                            android:textSize="18sp" />
+                    </LinearLayout>
+
+                    <GridView
+                        android:id="@+id/bookmarksView"
+                        android:layout_width="match_parent"
+                        android:layout_height="0dp"
+                        android:layout_weight="1"
+                        android:columnWidth="130dp"
+                        android:horizontalSpacing="8dp"
+                        android:numColumns="auto_fit"
+                        android:padding="10dp"
+                        android:stretchMode="columnWidth"
+                        android:verticalSpacing="8dp" />
+
+                    <WebView
+                        android:id="@+id/browserWebView"
+                        android:layout_width="match_parent"
+                        android:layout_height="0dp"
+                        android:layout_weight="1"
+                        android:visibility="gone" />
+                </LinearLayout>
             </com.carplay.dash.RoundedFrameLayout>
 
-            <!-- العمود الأيمن -->
-            <LinearLayout
-                android:id="@+id/rightColumn"
-                android:layout_width="0dp"
+            <View
+                android:layout_width="18dp"
                 android:layout_height="match_parent"
-                android:layout_marginLeft="10dp"
-                android:layout_weight="38"
-                android:orientation="vertical">
+                android:background="@drawable/handle_h" />
+
+            <!-- عمود يوتيوب والاختصارات -->
+            <com.carplay.dash.SplitLayout
+                android:id="@+id/rightColumn"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent">
 
                 <com.carplay.dash.RoundedFrameLayout
                     android:id="@+id/youtubeCard"
                     android:layout_width="match_parent"
-                    android:layout_height="0dp"
-                    android:layout_weight="58"
+                    android:layout_height="match_parent"
                     android:background="@drawable/card_bg">
 
                     <WebView
@@ -394,12 +519,15 @@
                         android:layout_height="match_parent" />
                 </com.carplay.dash.RoundedFrameLayout>
 
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="18dp"
+                    android:background="@drawable/handle_v" />
+
                 <LinearLayout
                     android:id="@+id/shortcutsCard"
                     android:layout_width="match_parent"
-                    android:layout_height="0dp"
-                    android:layout_marginTop="10dp"
-                    android:layout_weight="42"
+                    android:layout_height="match_parent"
                     android:background="@drawable/card_bg"
                     android:orientation="vertical"
                     android:padding="10dp">
@@ -411,7 +539,7 @@
                         android:layout_marginBottom="6dp"
                         android:layout_weight="1"
                         android:background="@drawable/btn_shortcut"
-                        android:text="ملاحة السيارة / Google"
+                        android:text="فتح خرائط جوجل"
                         android:textColor="#FFFFFF"
                         android:textSize="16sp" />
 
@@ -436,8 +564,8 @@
                         android:textColor="#FFFFFF"
                         android:textSize="16sp" />
                 </LinearLayout>
-            </LinearLayout>
-        </LinearLayout>
+            </com.carplay.dash.SplitLayout>
+        </com.carplay.dash.SplitLayout>
     </LinearLayout>
 
     <!-- حاوية ملء الشاشة لفيديو يوتيوب -->

@@ -3,13 +3,16 @@ package com.carplay.dash;
 import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.BroadcastReceiver;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
+import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.Color;
@@ -24,10 +27,12 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.text.format.DateFormat;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.view.inputmethod.InputMethodManager;
+import android.webkit.ConsoleMessage;
 import android.webkit.CookieManager;
 import android.webkit.GeolocationPermissions;
 import android.webkit.SslErrorHandler;
@@ -37,10 +42,16 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
+import android.widget.CheckBox;
+import android.widget.CompoundButton;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.GridView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -51,17 +62,25 @@ import java.util.Locale;
 
 public class MainActivity extends Activity implements OsmMapView.Listener {
     private static final int MODE_DASH = 0, MODE_MAPS = 1, MODE_YOUTUBE = 2;
+    private static final int BROWSER_OFF = 0, BROWSER_OVER_MAP = 1, BROWSER_OVER_YOUTUBE = 2;
+    private static final float DEFAULT_SPLIT = 0.62f, DEFAULT_VIDEO = 0.58f;
     private static final String YT_URL = "https://m.youtube.com";
     private static final String GMAPS_PKG = "com.google.android.apps.maps";
     private static final int REQ_LOCATION = 1;
 
-    private WebView ytWeb;
-    private View mapCard, rightColumn, youtubeCard, shortcutsCard;
-    private View mapOverlay, searchResultsPanel, placeDetailsPanel;
-    private DockIcon btnDash, btnMaps, btnYt;
-    private TextView clockView, netView, mapStatus, searchInfo, searchResultsEmpty;
+    private WebView ytWeb, browserWeb;
+    private SplitLayout contentSplit, sideSplit;
+    private FrameLayout mapCard, youtubeCard;
+    private View browserPanel, mapOverlay, searchResultsPanel, placeDetailsPanel;
+    private EditText urlView, searchInput;
+    private TextView dateView, clockView, netView, mapStatus, searchInfo, searchResultsEmpty;
     private TextView placeName, placeAddress;
-    private EditText searchInput;
+    private SharedPreferences prefs;
+    private int browserSlot = BROWSER_OFF;
+    private View bookmarksView;
+    private BrowserHome browserHome;
+    private DockIcon btnBrowser, btnDash, btnMaps, btnYt;
+    private String lastWebError = "-";
     private ListView searchResults;
     private OsmMapView mapView;
     private Button btnRecenter;
@@ -71,6 +90,8 @@ public class MainActivity extends Activity implements OsmMapView.Listener {
     private FrameLayout fullscreenContainer;
     private View customView;
     private WebChromeClient.CustomViewCallback customCallback;
+    private String geoOrigin;
+    private GeolocationPermissions.Callback geoCallback;
 
     private OsmGeocoder geocoder;
     private PlaceAdapter placeAdapter;
@@ -96,7 +117,10 @@ public class MainActivity extends Activity implements OsmMapView.Listener {
 
     private void updateClock() {
         String pattern = DateFormat.is24HourFormat(this) ? "HH:mm" : "h:mm";
-        clockView.setText(new SimpleDateFormat(pattern, Locale.US).format(new Date()));
+        Date now = new Date();
+        clockView.setText(new SimpleDateFormat(pattern, Locale.US).format(now));
+        dateView.setText(new SimpleDateFormat("EEEE", new Locale("ar")).format(now)
+                + "\n" + new SimpleDateFormat("d/M/yyyy", Locale.US).format(now));
     }
 
     /* ---------- حالة الشبكة ---------- */
@@ -130,10 +154,15 @@ public class MainActivity extends Activity implements OsmMapView.Listener {
                 | WindowManager.LayoutParams.FLAG_FULLSCREEN);
         setContentView(R.layout.activity_main);
 
-        mapCard = findViewById(R.id.mapCard);
-        rightColumn = findViewById(R.id.rightColumn);
-        youtubeCard = findViewById(R.id.youtubeCard);
-        shortcutsCard = findViewById(R.id.shortcutsCard);
+        prefs = getSharedPreferences("ui", MODE_PRIVATE);
+        contentSplit = (SplitLayout) findViewById(R.id.contentRow);
+        sideSplit = (SplitLayout) findViewById(R.id.rightColumn);
+        mapCard = (FrameLayout) findViewById(R.id.mapCard);
+        youtubeCard = (FrameLayout) findViewById(R.id.youtubeCard);
+        browserPanel = findViewById(R.id.browserPanel);
+        browserWeb = (WebView) findViewById(R.id.browserWebView);
+        urlView = (EditText) findViewById(R.id.urlView);
+        dateView = (TextView) findViewById(R.id.dateView);
         mapOverlay = findViewById(R.id.mapOverlay);
         searchResultsPanel = findViewById(R.id.searchResultsPanel);
         placeDetailsPanel = findViewById(R.id.placeDetailsPanel);
@@ -157,6 +186,16 @@ public class MainActivity extends Activity implements OsmMapView.Listener {
         btnDash.setIconType(DockIcon.DASHBOARD);
         btnMaps.setIconType(DockIcon.MAPS);
         btnYt.setIconType(DockIcon.YOUTUBE);
+        btnBrowser = (DockIcon) findViewById(R.id.btnBrowser);
+        btnBrowser.setIconType(DockIcon.BROWSER);
+        btnBrowser.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View view) { toggleBrowser(); }
+        });
+        DockIcon btnSettings = (DockIcon) findViewById(R.id.btnSettings);
+        btnSettings.setIconType(DockIcon.SETTINGS);
+        btnSettings.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View view) { showSettings(); }
+        });
         btnRecenter.setSelected(true);
 
         geocoder = new OsmGeocoder();
@@ -255,7 +294,10 @@ public class MainActivity extends Activity implements OsmMapView.Listener {
 
         setupWebView(ytWeb);
         ytWeb.loadUrl(YT_URL);
+        setupSplits();
+        setupBrowser();
         setMode(MODE_DASH);
+        setBrowserSlot(prefs.getBoolean("browserAuto", false) ? browserPlace() : BROWSER_OFF);
     }
 
     @Override
@@ -283,6 +325,7 @@ public class MainActivity extends Activity implements OsmMapView.Listener {
         if (geocoder != null) geocoder.shutdown();
         if (mapView != null) mapView.shutdown();
         destroyWebView(ytWeb);
+        destroyWebView(browserWeb);
         super.onDestroy();
     }
 
@@ -313,10 +356,28 @@ public class MainActivity extends Activity implements OsmMapView.Listener {
             hideCustomView();
             return;
         }
+        if (urlView.hasFocus()) {
+            hideKeyboard();
+            return;
+        }
         if (searchInput.hasFocus()) {
             searchInput.clearFocus();
             hideKeyboard();
             return;
+        }
+        if (browserSlot != BROWSER_OFF) {
+            boolean onMapSide = mode == MODE_MAPS;
+            if (browserSlot == (onMapSide ? BROWSER_OVER_MAP : BROWSER_OVER_YOUTUBE)) {
+                if (bookmarksView.getVisibility() == View.VISIBLE) {
+                    browserWeb.setVisibility(View.VISIBLE);
+                    bookmarksView.setVisibility(View.GONE);
+                    String current = browserWeb.getUrl();
+                    urlView.setText(current == null ? "" : current);
+                } else {
+                    browserBack();
+                }
+                return;
+            }
         }
         if (placeDetailsPanel.getVisibility() == View.VISIBLE) {
             closePlaceDetails();
@@ -342,10 +403,6 @@ public class MainActivity extends Activity implements OsmMapView.Listener {
     }
 
     /* ---------- تبديل الأوضاع ---------- */
-    private LinearLayout.LayoutParams lp(View view) {
-        return (LinearLayout.LayoutParams) view.getLayoutParams();
-    }
-
     private int dp(int value) {
         return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
     }
@@ -357,53 +414,255 @@ public class MainActivity extends Activity implements OsmMapView.Listener {
         btnYt.setSelected(mode == MODE_YOUTUBE);
         mapOverlay.setVisibility(mode == MODE_MAPS ? View.VISIBLE : View.GONE);
 
-        LinearLayout.LayoutParams map = lp(mapCard);
-        LinearLayout.LayoutParams right = lp(rightColumn);
-        LinearLayout.LayoutParams youtube = lp(youtubeCard);
-        LinearLayout.LayoutParams shortcuts = lp(shortcutsCard);
+        contentSplit.setShown(mode == MODE_MAPS ? SplitLayout.ONLY_FIRST
+                : mode == MODE_YOUTUBE ? SplitLayout.ONLY_SECOND : SplitLayout.BOTH);
+        sideSplit.setShown(mode == MODE_YOUTUBE ? SplitLayout.ONLY_FIRST : SplitLayout.BOTH);
 
-        switch (mode) {
-            case MODE_MAPS:
-                mapCard.setVisibility(View.VISIBLE);
-                map.weight = 1;
-                right.width = 1;
-                right.weight = 0;
-                right.leftMargin = 0;
-                rightColumn.setVisibility(View.INVISIBLE);
-                shortcutsCard.setVisibility(View.VISIBLE);
-                ensureLocationUpdates();
-                if (lastLocation != null) mapView.followLocation();
-                break;
-
-            case MODE_YOUTUBE:
-                mapCard.setVisibility(View.GONE);
-                searchResultsPanel.setVisibility(View.GONE);
-                right.width = 0;
-                right.weight = 1;
-                right.leftMargin = 0;
-                rightColumn.setVisibility(View.VISIBLE);
-                shortcutsCard.setVisibility(View.GONE);
-                youtube.weight = 1;
-                break;
-
-            default:
-                mapCard.setVisibility(View.VISIBLE);
-                searchResultsPanel.setVisibility(View.GONE);
-                map.weight = 62;
-                right.width = 0;
-                right.weight = 38;
-                right.leftMargin = dp(10);
-                rightColumn.setVisibility(View.VISIBLE);
-                shortcutsCard.setVisibility(View.VISIBLE);
-                youtube.weight = 58;
-                shortcuts.weight = 42;
-                break;
+        if (mode == MODE_MAPS) {
+            ensureLocationUpdates();
+            if (lastLocation != null) mapView.followLocation();
+        } else {
+            searchResultsPanel.setVisibility(View.GONE);
+            if (placeDetailsPanel.getVisibility() == View.VISIBLE) closePlaceDetails();
         }
+    }
 
-        mapCard.setLayoutParams(map);
-        rightColumn.setLayoutParams(right);
-        youtubeCard.setLayoutParams(youtube);
-        shortcutsCard.setLayoutParams(shortcuts);
+    /* ---------- المقاسات والجهة (تُحفظ) ---------- */
+    private void setupSplits() {
+        sideSplit.setVertical(true);
+        contentSplit.setRatio(prefs.getFloat("split", DEFAULT_SPLIT));
+        sideSplit.setRatio(prefs.getFloat("video", DEFAULT_VIDEO));
+        contentSplit.setSwapped(prefs.getBoolean("mapRight", false));
+        contentSplit.setListener(new SplitLayout.Listener() {
+            @Override public void onRatioChanged(float ratio) {
+                prefs.edit().putFloat("split", ratio).apply();
+            }
+        });
+        sideSplit.setListener(new SplitLayout.Listener() {
+            @Override public void onRatioChanged(float ratio) {
+                prefs.edit().putFloat("video", ratio).apply();
+            }
+        });
+    }
+
+    /* ---------- المتصفح ---------- */
+    private void setupBrowser() {
+        setupWebView(browserWeb);
+        browserWeb.getSettings().setAllowFileAccess(false);
+        browserWeb.getSettings().setUseWideViewPort(true);
+        browserWeb.getSettings().setLoadWithOverviewMode(true);
+        browserWeb.getSettings().setBuiltInZoomControls(true);
+        browserWeb.getSettings().setDisplayZoomControls(false);
+        browserWeb.setWebViewClient(new CarWebViewClient() {
+            @Override public void onPageStarted(WebView view, String url, Bitmap favicon) {
+                if (!urlView.hasFocus() && view.getVisibility() == View.VISIBLE) urlView.setText(url);
+            }
+        });
+
+        findViewById(R.id.btnBrowserBack).setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View view) { browserBack(); }
+        });
+        findViewById(R.id.btnBrowserReload).setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View view) { browserWeb.reload(); }
+        });
+        bookmarksView = findViewById(R.id.bookmarksView);
+        browserHome = new BrowserHome(this, prefs, (GridView) bookmarksView,
+                new BrowserHome.Opener() {
+                    @Override public void open(String url) { openUrl(url); }
+                });
+        findViewById(R.id.btnBrowserHome).setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View view) { showBookmarks(); }
+        });
+        findViewById(R.id.btnBrowserStar).setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View view) {
+                String url = browserWeb.getUrl();
+                if (url == null || bookmarksView.getVisibility() == View.VISIBLE) {
+                    browserHome.edit(-1, "", "");
+                } else {
+                    String title = browserWeb.getTitle();
+                    browserHome.edit(-1, title == null ? "" : title, url);
+                }
+            }
+        });
+        findViewById(R.id.btnBrowserClose).setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View view) { setBrowserSlot(BROWSER_OFF); }
+        });
+        urlView.setOnEditorActionListener(new TextView.OnEditorActionListener() {
+            @Override public boolean onEditorAction(TextView view, int actionId, KeyEvent event) {
+                if (event != null && event.getAction() != KeyEvent.ACTION_DOWN) return true;
+                openAddress(view.getText().toString());
+                return true;
+            }
+        });
+    }
+
+    private void openAddress(String text) {
+        String value = text.trim();
+        if (value.length() == 0) return;
+        String url;
+        if (value.startsWith("http://") || value.startsWith("https://")) {
+            url = value;
+        } else if (value.indexOf(' ') < 0 && value.indexOf('.') > 0) {
+            url = "https://" + value;
+        } else {
+            url = "https://www.google.com/search?q=" + Uri.encode(value);
+        }
+        openUrl(url);
+    }
+
+    private void openUrl(String url) {
+        hideKeyboard();
+        bookmarksView.setVisibility(View.GONE);
+        browserWeb.setVisibility(View.VISIBLE);
+        urlView.setText(url);
+        browserWeb.loadUrl(url);
+    }
+
+    private void showBookmarks() {
+        hideKeyboard();
+        browserWeb.setVisibility(View.GONE);
+        bookmarksView.setVisibility(View.VISIBLE);
+        urlView.setText("");
+    }
+
+    private void browserBack() {
+        if (bookmarksView.getVisibility() == View.VISIBLE) return;
+        if (browserWeb.canGoBack()) browserWeb.goBack();
+        else showBookmarks();
+    }
+
+    private int browserPlace() {
+        return prefs.getInt("browserPlace", BROWSER_OVER_MAP);
+    }
+
+    private void toggleBrowser() {
+        if (browserSlot != BROWSER_OFF) {
+            setBrowserSlot(BROWSER_OFF);
+            return;
+        }
+        int place = browserPlace();
+        if (mode == (place == BROWSER_OVER_MAP ? MODE_YOUTUBE : MODE_MAPS)) setMode(MODE_DASH);
+        setBrowserSlot(place);
+    }
+
+    /** المتصفح يغطي إحدى النافذتين؛ ما تحته يبقى يعمل فيستمر صوت يوتيوب. */
+    private void setBrowserSlot(int slot) {
+        browserSlot = slot;
+        btnBrowser.setSelected(slot != BROWSER_OFF);
+        if (slot == BROWSER_OFF) {
+            hideKeyboard();
+            browserPanel.setVisibility(View.GONE);
+            return;
+        }
+        FrameLayout target = slot == BROWSER_OVER_MAP ? mapCard : youtubeCard;
+        ViewGroup parent = (ViewGroup) browserPanel.getParent();
+        if (parent != target) {
+            parent.removeView(browserPanel);
+            target.addView(browserPanel);
+        }
+        browserPanel.setVisibility(View.VISIBLE);
+    }
+
+    /* ---------- نافذة الإعدادات ---------- */
+    private void showSettings() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(20), dp(10), dp(20), dp(10));
+
+        addChoices(box, "مكان الخريطة", new String[]{"يسار (يوتيوب يمين)", "يمين (يوتيوب يسار)"},
+                prefs.getBoolean("mapRight", false) ? 1 : 0, new Choice() {
+                    @Override public void picked(int index) {
+                        prefs.edit().putBoolean("mapRight", index == 1).apply();
+                        contentSplit.setSwapped(index == 1);
+                    }
+                });
+        addChoices(box, "مكان المتصفح", new String[]{"بدل الخريطة", "بدل يوتيوب"},
+                browserPlace() - 1, new Choice() {
+                    @Override public void picked(int index) {
+                        prefs.edit().putInt("browserPlace", index + 1).apply();
+                        if (browserSlot != BROWSER_OFF) setBrowserSlot(index + 1);
+                    }
+                });
+        CheckBox auto = new CheckBox(this);
+        auto.setText("فتح المتصفح تلقائياً عند تشغيل التطبيق");
+        auto.setMinHeight(dp(44));
+        auto.setChecked(prefs.getBoolean("browserAuto", false));
+        auto.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            @Override public void onCheckedChanged(CompoundButton button, boolean checked) {
+                prefs.edit().putBoolean("browserAuto", checked).apply();
+            }
+        });
+        box.addView(auto);
+
+        TextView info = new TextView(this);
+        info.setText("Android " + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")"
+                + "\nWebView: " + browserWeb.getSettings().getUserAgentString()
+                + "\nLast error: " + lastWebError
+                + "\nMap: OpenStreetMap (native)");
+        info.setTextSize(13);
+        info.setPadding(0, dp(12), 0, 0);
+        box.addView(info);
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(box);
+        new AlertDialog.Builder(this)
+                .setTitle("الإعدادات")
+                .setView(scroll)
+                .setPositiveButton("تم", null)
+                .setNegativeButton("فحص GPS", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) { checkGps(); }
+                })
+                .setNeutralButton("المقاسات الافتراضية", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        prefs.edit().remove("split").remove("video").apply();
+                        contentSplit.setRatio(DEFAULT_SPLIT);
+                        sideSplit.setRatio(DEFAULT_VIDEO);
+                    }
+                })
+                .show();
+    }
+
+    private interface Choice {
+        void picked(int index);
+    }
+
+    private void addChoices(LinearLayout box, String title, String[] labels, int selected,
+                            final Choice choice) {
+        TextView text = new TextView(this);
+        text.setText(title);
+        text.setTextSize(18);
+        text.setTextColor(0xFF0A84FF);
+        text.setPadding(0, dp(8), 0, dp(4));
+        box.addView(text);
+
+        RadioGroup group = new RadioGroup(this);
+        for (int i = 0; i < labels.length; i++) {
+            RadioButton button = new RadioButton(this);
+            button.setId(i + 1);
+            button.setText(labels[i]);
+            button.setMinHeight(dp(44));
+            group.addView(button);
+        }
+        group.check(selected + 1);
+        group.setOnCheckedChangeListener(new RadioGroup.OnCheckedChangeListener() {
+            @Override public void onCheckedChanged(RadioGroup group, int checkedId) {
+                choice.picked(checkedId - 1);
+            }
+        });
+        box.addView(group);
+    }
+
+    private void checkGps() {
+        if (Build.VERSION.SDK_INT >= 23
+                && checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)
+                != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION}, REQ_LOCATION);
+            Toast.makeText(this, "اضغط سماح، ثم افتح فحص GPS مرة ثانية", Toast.LENGTH_LONG).show();
+            return;
+        }
+        GpsCheck.show(this);
     }
 
     /* ---------- GPS أصلي وخفيف ---------- */
@@ -534,11 +793,24 @@ public class MainActivity extends Activity implements OsmMapView.Listener {
         mapStatus.setText(status.toString());
     }
 
+    private boolean isMapsOrigin(String origin) {
+        Uri uri = Uri.parse(origin);
+        String host = uri.getHost();
+        return "https".equals(uri.getScheme())
+                && ("www.google.com".equals(host) || "maps.google.com".equals(host)
+                || "www.google.com.sa".equals(host));
+    }
+
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(requestCode, permissions, results);
         if (requestCode != REQ_LOCATION) return;
-        if (hasLocationPermission()) {
+        boolean granted = hasLocationPermission();
+        if (geoCallback != null) {
+            geoCallback.invoke(geoOrigin, granted, false);
+            geoCallback = null;
+        }
+        if (granted) {
             startLocationUpdates();
             if (lastLocation != null) mapView.followLocation();
         } else {
@@ -640,7 +912,12 @@ public class MainActivity extends Activity implements OsmMapView.Listener {
 
     private void hideKeyboard() {
         InputMethodManager manager = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
-        if (manager != null) manager.hideSoftInputFromWindow(searchInput.getWindowToken(), 0);
+        View target = urlView != null && urlView.hasFocus() ? urlView : searchInput;
+        if (manager != null && target != null) {
+            manager.hideSoftInputFromWindow(target.getWindowToken(), 0);
+        }
+        if (urlView != null) urlView.clearFocus();
+        if (searchInput != null) searchInput.clearFocus();
     }
 
     /* ---------- تفاصيل المكان والملاحة ---------- */
@@ -763,8 +1040,17 @@ public class MainActivity extends Activity implements OsmMapView.Listener {
     private class CarChromeClient extends WebChromeClient {
         @Override public void onGeolocationPermissionsShowPrompt(String origin,
                 GeolocationPermissions.Callback callback) {
-            // الخريطة تستخدم GPS الأصلي ولا تحتاج منح الموقع لأي صفحة ويب.
-            callback.invoke(origin, false, false);
+            if (!isMapsOrigin(origin)) {
+                callback.invoke(origin, false, false);
+            } else if (hasLocationPermission()) {
+                callback.invoke(origin, true, false);
+            } else {
+                geoOrigin = origin;
+                geoCallback = callback;
+                requestPermissions(new String[]{
+                        Manifest.permission.ACCESS_FINE_LOCATION,
+                        Manifest.permission.ACCESS_COARSE_LOCATION}, REQ_LOCATION);
+            }
         }
 
         @Override public void onShowCustomView(View view, CustomViewCallback callback) {
@@ -781,6 +1067,14 @@ public class MainActivity extends Activity implements OsmMapView.Listener {
 
         @Override public void onHideCustomView() {
             hideCustomView();
+        }
+
+        @Override public boolean onConsoleMessage(ConsoleMessage message) {
+            if (message.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
+                String text = message.message();
+                lastWebError = text.length() > 200 ? text.substring(0, 200) : text;
+            }
+            return false;
         }
 
         @Override public Bitmap getDefaultVideoPoster() {
