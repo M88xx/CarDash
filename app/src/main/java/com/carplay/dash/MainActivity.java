@@ -35,8 +35,11 @@ import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.CheckBox;
+import android.widget.CompoundButton;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.GridView;
 import android.widget.LinearLayout;
 import android.widget.RadioButton;
 import android.widget.RadioGroup;
@@ -55,7 +58,6 @@ public class MainActivity extends Activity {
     private static final String YT_URL = "https://m.youtube.com";
     private static final String GMAPS_PKG = "com.google.android.apps.maps";
 
-    private static final String BROWSER_HOME = "https://www.google.com";
     private static final int BROWSER_OFF = 0, BROWSER_OVER_MAP = 1, BROWSER_OVER_YOUTUBE = 2;
     private static final float DEFAULT_SPLIT = 0.62f, DEFAULT_VIDEO = 0.58f;
 
@@ -67,6 +69,9 @@ public class MainActivity extends Activity {
     private TextView dateView;
     private SharedPreferences prefs;
     private int browserSlot = BROWSER_OFF;
+    private View bookmarksView;
+    private BrowserHome browserHome;
+    private DockIcon btnBrowser;
     private String lastWebError = "-";
     private DockIcon btnDash, btnMaps, btnYt;
     private TextView clockView, netView;
@@ -181,6 +186,11 @@ public class MainActivity extends Activity {
         ytWeb.loadUrl(YT_URL);
 
         setupSplits();
+        btnBrowser = (DockIcon) findViewById(R.id.btnBrowser);
+        btnBrowser.setIconType(DockIcon.BROWSER);
+        btnBrowser.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { toggleBrowser(); }
+        });
         setupBrowser();
         findViewById(R.id.btnSettings).setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { showSettings(); }
@@ -188,7 +198,7 @@ public class MainActivity extends Activity {
         ((DockIcon) findViewById(R.id.btnSettings)).setIconType(DockIcon.SETTINGS);
 
         setMode(MODE_DASH);
-        setBrowserSlot(prefs.getInt("browserSlot", BROWSER_OFF));
+        setBrowserSlot(prefs.getBoolean("browserAuto", false) ? browserPlace() : BROWSER_OFF);
     }
 
     @Override
@@ -248,7 +258,10 @@ public class MainActivity extends Activity {
         if (browserSlot == (onMapSide ? BROWSER_OVER_MAP : BROWSER_OVER_YOUTUBE)) {
             active = browserWeb;
         }
-        if (active.canGoBack()) {
+        boolean onBookmarks = bookmarksView.getVisibility() == View.VISIBLE;
+        if (active == browserWeb && !onBookmarks) {
+            browserBack();
+        } else if (active != browserWeb && active.canGoBack()) {
             active.goBack();
         } else if (mode != MODE_DASH) {
             setMode(MODE_DASH);
@@ -302,15 +315,34 @@ public class MainActivity extends Activity {
         browserWeb.setWebViewClient(new CarWebViewClient() {
             @Override
             public void onPageStarted(WebView view, String url, Bitmap favicon) {
-                if (!urlView.hasFocus()) urlView.setText(url);
+                if (!urlView.hasFocus() && view.getVisibility() == View.VISIBLE) urlView.setText(url);
             }
         });
 
         findViewById(R.id.btnBrowserBack).setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { if (browserWeb.canGoBack()) browserWeb.goBack(); }
+            @Override public void onClick(View v) { browserBack(); }
         });
         findViewById(R.id.btnBrowserReload).setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { browserWeb.reload(); }
+        });
+        bookmarksView = findViewById(R.id.bookmarksView);
+        browserHome = new BrowserHome(this, prefs, (GridView) bookmarksView,
+                new BrowserHome.Opener() {
+                    @Override public void open(String url) { openUrl(url); }
+                });
+        findViewById(R.id.btnBrowserHome).setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { showBookmarks(); }
+        });
+        findViewById(R.id.btnBrowserStar).setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                String url = browserWeb.getUrl();
+                if (url == null || bookmarksView.getVisibility() == View.VISIBLE) {
+                    browserHome.edit(-1, "", "");
+                } else {
+                    String title = browserWeb.getTitle();
+                    browserHome.edit(-1, title == null ? "" : title, url);
+                }
+            }
         });
         findViewById(R.id.btnBrowserClose).setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { setBrowserSlot(BROWSER_OFF); }
@@ -336,8 +368,43 @@ public class MainActivity extends Activity {
         } else {
             url = "https://www.google.com/search?q=" + Uri.encode(t);
         }
+        openUrl(url);
+    }
+
+    private void openUrl(String url) {
         hideKeyboard();
+        bookmarksView.setVisibility(View.GONE);
+        browserWeb.setVisibility(View.VISIBLE);
+        urlView.setText(url);
         browserWeb.loadUrl(url);
+    }
+
+    private void showBookmarks() {
+        hideKeyboard();
+        browserWeb.setVisibility(View.GONE);
+        bookmarksView.setVisibility(View.VISIBLE);
+        urlView.setText("");
+    }
+
+    private void browserBack() {
+        if (bookmarksView.getVisibility() == View.VISIBLE) return;
+        if (browserWeb.canGoBack()) browserWeb.goBack();
+        else showBookmarks();
+    }
+
+    private int browserPlace() {
+        return prefs.getInt("browserPlace", BROWSER_OVER_MAP);
+    }
+
+    private void toggleBrowser() {
+        if (browserSlot != BROWSER_OFF) {
+            setBrowserSlot(BROWSER_OFF);
+            return;
+        }
+        int place = browserPlace();
+        // إذا كانت النافذة المقصودة مخفية نرجع للوضع المقسوم
+        if (mode == (place == BROWSER_OVER_MAP ? MODE_YOUTUBE : MODE_MAPS)) setMode(MODE_DASH);
+        setBrowserSlot(place);
     }
 
     private void hideKeyboard() {
@@ -349,7 +416,7 @@ public class MainActivity extends Activity {
     /** المتصفح يغطي إحدى النافذتين؛ ما تحته يبقى يعمل (فيستمر صوت يوتيوب). */
     private void setBrowserSlot(int slot) {
         browserSlot = slot;
-        prefs.edit().putInt("browserSlot", slot).apply();
+        btnBrowser.setSelected(slot != BROWSER_OFF);
         if (slot == BROWSER_OFF) {
             hideKeyboard();
             browserPanel.setVisibility(View.GONE);
@@ -362,7 +429,6 @@ public class MainActivity extends Activity {
             target.addView(browserPanel);
         }
         browserPanel.setVisibility(View.VISIBLE);
-        if (browserWeb.getUrl() == null) browserWeb.loadUrl(BROWSER_HOME);
     }
 
     /* ---------- نافذة الإعدادات ---------- */
@@ -378,12 +444,23 @@ public class MainActivity extends Activity {
                         contentSplit.setSwapped(i == 1);
                     }
                 });
-        addChoices(box, "متصفح الإنترنت", new String[]{"مغلق", "بدل الخريطة", "بدل يوتيوب"},
-                browserSlot, new Choice() {
+        addChoices(box, "مكان المتصفح", new String[]{"بدل الخريطة", "بدل يوتيوب"},
+                browserPlace() - 1, new Choice() {
                     @Override public void picked(int i) {
-                        setBrowserSlot(i);
+                        prefs.edit().putInt("browserPlace", i + 1).apply();
+                        if (browserSlot != BROWSER_OFF) setBrowserSlot(i + 1);
                     }
                 });
+        CheckBox auto = new CheckBox(this);
+        auto.setText("فتح المتصفح تلقائياً عند تشغيل التطبيق");
+        auto.setMinHeight(dp(44));
+        auto.setChecked(prefs.getBoolean("browserAuto", false));
+        auto.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            @Override public void onCheckedChanged(CompoundButton button, boolean checked) {
+                prefs.edit().putBoolean("browserAuto", checked).apply();
+            }
+        });
+        box.addView(auto);
 
         // معلومات للمساعدة في تشخيص مشاكل العرض
         TextView info = new TextView(this);
