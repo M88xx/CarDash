@@ -53,11 +53,11 @@ public class DockIcon extends View {
             case DASHBOARD: {
                 float x0 = cx - 12 * d, x1 = cx + 12 * d, y0 = cy - 9 * d, y1 = cy + 9 * d;
                 r.set(x0, y0, x0 + 14 * d, y1);
-                cv.drawRoundRect(r, 3 * d, p);
+                cv.drawRoundRect(r, 3 * d, 3 * d, p);
                 r.set(x0 + 16 * d, y0, x1, cy - 1 * d);
-                cv.drawRoundRect(r, 3 * d, p);
+                cv.drawRoundRect(r, 3 * d, 3 * d, p);
                 r.set(x0 + 16 * d, cy + 1 * d, x1, y1);
-                cv.drawRoundRect(r, 3 * d, p);
+                cv.drawRoundRect(r, 3 * d, 3 * d, p);
                 break;
             }
             case MAPS: {
@@ -72,7 +72,7 @@ public class DockIcon extends View {
             }
             case YOUTUBE: {
                 r.set(cx - 14 * d, cy - 10 * d, cx + 14 * d, cy + 10 * d);
-                cv.drawRoundRect(r, 6 * d, p);
+                cv.drawRoundRect(r, 6 * d, 6 * d, p);
                 p.setShader(null);
                 p.clearShadowLayer();
                 p.setColor(day ? Color.WHITE : 0xFF2C2C2E);
@@ -98,7 +98,7 @@ public class DockIcon extends View {
                 for (int i = 0; i < 3; i++) {
                     float y = cy + (i - 1) * 8 * d;
                     r.set(cx - 12 * d, y - 1 * d, cx + 12 * d, y + 1 * d);
-                    cv.drawRoundRect(r, d, p);
+                    cv.drawRoundRect(r, d, d, p);
                     cv.drawCircle(cx + knobs[i] * d, y, 3.5f * d, p);
                 }
                 break;

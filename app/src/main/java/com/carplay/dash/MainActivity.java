@@ -16,6 +16,7 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
 import android.location.Location;
 import android.location.LocationListener;
 import android.location.LocationManager;
@@ -87,7 +88,8 @@ public class MainActivity extends Activity implements OsmMapView.Listener {
     private Button[] nearbyButtons;
     private String[] nearbyCategories;
 
-    private View rootLayout, mainRow, dockPanel, dockHeader, dockIcons;
+    private View rootLayout, dockPanel, dockHeader, dockIcons;
+    private LinearLayout mainRow;
     private View standbyContainer;
     private TextView standbyClock, standbyDate, standbyTemperature, standbyWeatherLabel;
     private SpeedometerView standbySpeed;
@@ -157,7 +159,7 @@ public class MainActivity extends Activity implements OsmMapView.Listener {
         if (placeAdapter != null) placeAdapter.notifyDataSetChanged();
         if (browserHome != null) browserHome.refresh();
         if (searchResults != null) {
-            searchResults.setDivider(ThemeManager.secondaryColor(this));
+            searchResults.setDivider(new ColorDrawable(ThemeManager.secondaryColor(this)));
             searchResults.setDividerHeight(dp(1));
         }
         if (standbySpeed != null) standbySpeed.invalidate();

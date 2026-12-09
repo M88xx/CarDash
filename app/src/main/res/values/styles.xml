@@ -14,13 +14,13 @@
         <item name="android:colorBackground">@color/theme_day_background</item>
         <item name="android:textColorPrimary">@color/theme_day_text</item>
         <item name="android:textColorSecondary">@color/theme_day_secondary</item>
-        <item name="android:colorAccent">@color/theme_night_accent</item>
+        <item name="android:colorAccent">@color/theme_day_accent</item>
     </style>
 
     <style name="AppThemeGlass" parent="@android:style/Theme.Holo.NoActionBar.Fullscreen">
         <item name="android:windowBackground">@color/theme_glass_background</item>
         <item name="android:colorBackground">@color/theme_glass_background</item>
-        <item name="android:textColorPrimary">@color/theme_night_text</item>
+        <item name="android:textColorPrimary">@color/theme_glass_text</item>
         <item name="android:textColorSecondary">@color/theme_glass_secondary</item>
         <item name="android:colorAccent">@color/theme_glass_accent</item>
     </style>
