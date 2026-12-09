@@ -4,7 +4,7 @@ import android.app.Activity;
 import android.content.Intent;
 import android.net.Uri;
 
-import androidx.browser.customtabs.CustomTabsIntent;
+import android.support.customtabs.CustomTabsIntent;
 
 /** يفتح محرك Chrome الحديث بواجهة Custom Tab، مع بديل للمتصفح الافتراضي. */
 final class ExternalBrowser {

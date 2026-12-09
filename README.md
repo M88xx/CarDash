@@ -58,7 +58,7 @@
 
 ## البناء
 
-المشروع يستخدم Android Gradle Plugin ومكتبة AndroidX Browser الصغيرة لـ Custom Tabs. افتح المجلد في Android Studio ثم شغّل `app` على الجهاز، أو استخدم:
+المشروع يستخدم Android Gradle Plugin ومكتبة Custom Tabs الصغيرة لتشغيل Chrome. افتح المجلد في Android Studio ثم شغّل `app` على الجهاز، أو استخدم:
 
 ```bash
 gradle :app:assembleDebug

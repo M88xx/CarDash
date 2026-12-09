@@ -48,5 +48,5 @@ android {
 
 dependencies {
     // Custom Tabs يستخدم محرك Chrome المحدّث بدلاً من WebView القديم على أندرويد 4.4.
-    implementation 'androidx.browser:browser:1.0.0'
+    implementation 'com.android.support:customtabs:28.0.0'
 }
