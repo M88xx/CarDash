@@ -44,7 +44,17 @@ jobs:
       - name: Build APK
         env:
           SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
-        run: gradle assembleDebug assembleRelease --no-daemon
+        run: |
+          set -o pipefail
+          if gradle assembleDebug assembleRelease --no-daemon > gradle-build.log 2>&1; then
+            tail -n 20 gradle-build.log
+          else
+            grep -E "error:|^e:|FAILURE:|What went wrong|Could not|requires|Execution failed|AAPT|Caused by:" gradle-build.log | tail -n 40 | while IFS= read -r line; do
+              echo "::error::$line"
+            done
+            tail -n 120 gradle-build.log
+            exit 1
+          fi
 
       - uses: actions/upload-artifact@v4
         with:
