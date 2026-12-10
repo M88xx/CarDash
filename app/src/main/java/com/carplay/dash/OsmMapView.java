@@ -109,6 +109,8 @@ public final class OsmMapView extends View implements OsmTileCache.Listener {
     public OsmMapView(Context context, AttributeSet attributes) {
         super(context, attributes);
         density = getResources().getDisplayMetrics().density;
+        // بعض وحدات GPU القديمة في شاشات السيارات والمحاكيات لا ترسم Bitmaps داخل Canvas بشكل صحيح.
+        setLayerType(View.LAYER_TYPE_SOFTWARE, null);
         tileCache = new OsmTileCache(context);
         setBackgroundColor(0xFFE5E7EB);
 
@@ -256,7 +258,29 @@ public final class OsmMapView extends View implements OsmTileCache.Listener {
     }
 
     void diagnose(OsmTileCache.DiagnosticsCallback callback) {
-        tileCache.diagnose(callback);
+        double[] center = project(centerLatitude, centerLongitude);
+        int tilesAtZoom = 1 << zoom;
+        int x = ((int) Math.floor(center[0] / TILE_SIZE) % tilesAtZoom + tilesAtZoom) % tilesAtZoom;
+        int y = (int) Math.floor(center[1] / TILE_SIZE);
+        tileCache.diagnose(zoom, x, y, callback);
+    }
+
+    String getDebugState() {
+        return "center=" + String.format(java.util.Locale.US, "%.6f,%.6f",
+                centerLatitude, centerLongitude)
+                + ", zoom=" + zoom + ", view=" + getWidth() + "x" + getHeight()
+                + ", failedTiles=" + failedTiles.size();
+    }
+
+    String getCacheStats() {
+        return tileCache.getStats();
+    }
+
+    void clearCache() {
+        tileCache.clearCache();
+        failedTiles.clear();
+        errorNotified = false;
+        invalidate();
     }
 
     void shutdown() {

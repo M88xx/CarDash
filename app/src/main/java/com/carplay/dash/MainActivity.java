@@ -175,14 +175,15 @@ public class MainActivity extends Activity implements OsmMapView.Listener {
     /* ---------- حالة الشبكة ---------- */
     private final BroadcastReceiver netReceiver = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
-            updateNetwork();
+            if (updateNetwork() && mapUnavailable) reloadMap();
         }
     };
 
-    private void updateNetwork() {
+    private boolean updateNetwork() {
         ConnectivityManager manager = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
         NetworkInfo info = manager == null ? null : manager.getActiveNetworkInfo();
-        if (info != null && info.isConnected()) {
+        boolean connected = info != null && info.isConnected();
+        if (connected) {
             int type = info.getType();
             netView.setText(type == ConnectivityManager.TYPE_WIFI ? "Wi-Fi"
                     : type == ConnectivityManager.TYPE_ETHERNET ? "LAN" : "Data");
@@ -191,6 +192,7 @@ public class MainActivity extends Activity implements OsmMapView.Listener {
             netView.setText("Offline");
             netView.setTextColor(0xFFFF453A);
         }
+        return connected;
     }
 
     /* ---------- دورة الحياة ---------- */
@@ -840,6 +842,18 @@ public class MainActivity extends Activity implements OsmMapView.Listener {
         });
         box.addView(diagnostics);
 
+        Button clearMap = new Button(this);
+        clearMap.setText("مسح ذاكرة الخريطة وإعادة التحميل");
+        clearMap.setMinHeight(dp(44));
+        clearMap.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View view) {
+                mapView.clearCache();
+                reloadMap();
+                Toast.makeText(MainActivity.this, "تم مسح ذاكرة الخريطة", Toast.LENGTH_SHORT).show();
+            }
+        });
+        box.addView(clearMap);
+
         TextView info = new TextView(this);
         info.setText("Android " + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")"
                 + "\nWebView: " + browserWeb.getSettings().getUserAgentString()
@@ -911,6 +925,8 @@ public class MainActivity extends Activity implements OsmMapView.Listener {
                 + "\nChrome: " + (ExternalBrowser.isChromeInstalled(this) ? "مثبت" : "غير مثبت")
                 + "\nWebView: " + browserWeb.getSettings().getUserAgentString()
                 + "\n\n" + locationDiagnostics()
+                + "\nMap state: " + mapView.getDebugState()
+                + "\nMap cache: " + mapView.getCacheStats()
                 + "\n\nجارٍ اختبار خوادم البلاطات…";
         report.setText(basics);
         ScrollView scroll = new ScrollView(this);

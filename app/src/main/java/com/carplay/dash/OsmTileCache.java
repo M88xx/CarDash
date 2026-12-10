@@ -81,6 +81,8 @@ final class OsmTileCache {
     private final File directory;
     private final Object diskLock = new Object();
     private int writesSinceTrim;
+    private volatile int loadedCount;
+    private volatile int failedCount;
 
     OsmTileCache(Context context) {
         this.context = context.getApplicationContext();
@@ -132,6 +134,11 @@ final class OsmTileCache {
                     }
                 }
                 final Bitmap result = bitmap;
+                if (bitmap != null) loadedCount++;
+                else {
+                    failedCount++;
+                    if (lastError == null) lastError = "Bitmap decode returned null";
+                }
                 handler.post(new Runnable() {
                     @Override public void run() {
                         pending.remove(key);
@@ -146,14 +153,22 @@ final class OsmTileCache {
         return lastError;
     }
 
-    void diagnose(final DiagnosticsCallback callback) {
+    void diagnose(final int zoom, final int x, final int y,
+                  final DiagnosticsCallback callback) {
         Thread thread = new Thread(new Runnable() {
             @Override public void run() {
                 StringBuilder report = new StringBuilder();
-                report.append("OSM: ").append(testUrl("https://" + OSM_HOST
+                report.append("OSM sample: ").append(testUrl("https://" + OSM_HOST
                         + "/3/4/2.png")).append('\n');
-                report.append("Esri: ").append(testUrl("https://" + ESRI_HOST
+                report.append("Esri sample: ").append(testUrl("https://" + ESRI_HOST
                         + ESRI_PATH + "3/2/4")).append('\n');
+                report.append("Current OSM ").append(zoom).append('/').append(x).append('/')
+                        .append(y).append(": ").append(testUrl("https://" + OSM_HOST + "/"
+                        + zoom + "/" + x + "/" + y + ".png")).append('\n');
+                report.append("Current Esri ").append(zoom).append('/').append(x).append('/')
+                        .append(y).append(": ").append(testUrl("https://" + ESRI_HOST
+                        + ESRI_PATH + zoom + "/" + y + "/" + x)).append('\n');
+                report.append("Cache: ").append(getStats());
                 final String result = report.toString();
                 handler.post(new Runnable() {
                     @Override public void run() { callback.onResult(result); }
@@ -161,6 +176,23 @@ final class OsmTileCache {
             }
         }, "CarDash-map-diagnostics");
         thread.start();
+    }
+
+    String getStats() {
+        return "loaded=" + loadedCount + ", failed=" + failedCount
+                + ", pending=" + pending.size() + ", memory=" + memory.size()
+                + "/" + memory.maxSize() + " bytes";
+    }
+
+    void clearCache() {
+        memory.evictAll();
+        synchronized (diskLock) {
+            File[] files = directory.listFiles();
+            if (files != null) for (File file : files) file.delete();
+        }
+        loadedCount = 0;
+        failedCount = 0;
+        lastError = null;
     }
 
     void shutdown() {
@@ -250,10 +282,24 @@ final class OsmTileCache {
             connection.setRequestProperty("Connection", "close");
             int code = connection.getResponseCode();
             if (code < 200 || code >= 300) return "فشل HTTP " + code;
+            String contentType = connection.getContentType();
             input = connection.getInputStream();
-            byte[] buffer = new byte[16];
-            int read = input.read(buffer);
-            return read > 0 ? "متصل (" + code + ")" : "استجابة فارغة";
+            ByteArrayOutputStream output = new ByteArrayOutputStream();
+            byte[] buffer = new byte[8192];
+            int count;
+            while ((count = input.read(buffer)) != -1) {
+                output.write(buffer, 0, count);
+                if (output.size() > 1024 * 1024) break;
+            }
+            byte[] bytes = output.toByteArray();
+            Bitmap bitmap = decode(bytes);
+            if (bitmap == null) return "HTTP " + code + " لكن فشل فك الصورة ("
+                    + bytes.length + " bytes, " + contentType + ")";
+            int width = bitmap.getWidth();
+            int height = bitmap.getHeight();
+            bitmap.recycle();
+            return "HTTP " + code + ", " + contentType + ", " + bytes.length
+                    + " bytes, decoded " + width + "x" + height;
         } catch (Exception e) {
             return e.getClass().getSimpleName() + ": " + e.getMessage();
         } finally {
