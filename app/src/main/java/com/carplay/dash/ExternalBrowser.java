@@ -21,9 +21,26 @@ final class ExternalBrowser {
         }
     }
 
-    enum Result { CHROME, FAILED }
+    enum Result { CHROME, OTHER, FAILED }
+
+    static boolean isYoutubeInstalled(Activity activity) {
+        try {
+            activity.getPackageManager().getPackageInfo("com.google.android.youtube", 0);
+            return true;
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
 
     static Result open(Activity activity, String url) {
+        return open(activity, url, true);
+    }
+
+    static Result openChromeOnly(Activity activity, String url) {
+        return open(activity, url, false);
+    }
+
+    private static Result open(Activity activity, String url, boolean allowFallback) {
         Uri uri = Uri.parse(url);
         CustomTabsIntent.Builder builder = new CustomTabsIntent.Builder();
         builder.setToolbarColor(0xFF141414);
@@ -41,6 +58,13 @@ final class ExternalBrowser {
             // قد يكون Chrome مثبتاً لكنه لا يدعم Custom Tabs على هذا الإصدار.
         }
 
-        return Result.FAILED;
+        if (!allowFallback) return Result.FAILED;
+        customTabsIntent.intent.setPackage(null);
+        try {
+            customTabsIntent.launchUrl(activity, uri);
+            return Result.OTHER;
+        } catch (RuntimeException ignored) {
+            return Result.FAILED;
+        }
     }
 }

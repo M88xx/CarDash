@@ -73,7 +73,8 @@ public class MainActivity extends Activity implements OsmMapView.Listener {
 
     private WebView ytWeb, browserWeb;
     private boolean youtubeLoaded;
-    private boolean useChrome;
+    private boolean chromeYoutube;
+    private boolean chromeBrowser;
     private boolean mapUnavailable;
     private String lastMapError;
     private SplitLayout contentSplit, sideSplit;
@@ -207,8 +208,9 @@ public class MainActivity extends Activity implements OsmMapView.Listener {
         setContentView(R.layout.activity_main);
 
         prefs = getSharedPreferences("ui", MODE_PRIVATE);
-        useChrome = prefs.getBoolean("useChrome",
-                prefs.getBoolean("youtubeExternal", true));
+        chromeYoutube = prefs.getBoolean("chromeYoutube",
+                prefs.getBoolean("useChrome", true));
+        chromeBrowser = prefs.getBoolean("chromeBrowser", false);
         rootLayout = findViewById(R.id.rootLayout);
         mainRow = (LinearLayout) findViewById(R.id.mainRow);
         dockPanel = findViewById(R.id.dockPanel);
@@ -282,11 +284,14 @@ public class MainActivity extends Activity implements OsmMapView.Listener {
             @Override public void onClick(View view) { setMode(MODE_DASH); }
         });
         btnMaps.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View view) { setMode(MODE_MAPS); }
+            @Override public void onClick(View view) {
+                if (browserSlot != BROWSER_OFF) setMode(MODE_DASH);
+                else setMode(MODE_MAPS);
+            }
         });
         btnYt.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View view) {
-                if (useChrome) openYouTube();
+                if (chromeYoutube) openYouTube();
                 else setMode(MODE_YOUTUBE);
             }
         });
@@ -530,7 +535,7 @@ public class MainActivity extends Activity implements OsmMapView.Listener {
 
     private void updateWebViewActivity() {
         if (ytWeb != null) {
-            if (mode == MODE_YOUTUBE && !useChrome) ytWeb.onResume();
+            if (mode == MODE_YOUTUBE && !chromeYoutube) ytWeb.onResume();
             else ytWeb.onPause();
         }
         if (browserWeb != null) {
@@ -540,7 +545,7 @@ public class MainActivity extends Activity implements OsmMapView.Listener {
     }
 
     private void loadYouTubeHome() {
-        if (useChrome) {
+        if (chromeYoutube) {
             openYouTube();
             return;
         }
@@ -549,7 +554,7 @@ public class MainActivity extends Activity implements OsmMapView.Listener {
     }
 
     private void openYouTube() {
-        if (ExternalBrowser.open(this, YT_URL) == ExternalBrowser.Result.CHROME) return;
+        if (ExternalBrowser.openChromeOnly(this, YT_URL) == ExternalBrowser.Result.CHROME) return;
         try {
             Intent launch = getPackageManager().getLaunchIntentForPackage("com.google.android.youtube");
             if (launch != null) {
@@ -558,8 +563,10 @@ public class MainActivity extends Activity implements OsmMapView.Listener {
                 return;
             }
         } catch (ActivityNotFoundException ignored) { }
-        Toast.makeText(this, "Chrome غير مثبت. ثبّت/حدّث Chrome أو عطّل خيار Chrome من الإعدادات.",
+        if (ExternalBrowser.open(this, YT_URL) != ExternalBrowser.Result.FAILED) return;
+        Toast.makeText(this, "لا يوجد متصفح خارجي؛ تشغيل WebView الداخلي كحل احتياطي",
                 Toast.LENGTH_LONG).show();
+        setMode(MODE_YOUTUBE);
     }
 
     /* ---------- شاشة التوقف ---------- */
@@ -667,6 +674,15 @@ public class MainActivity extends Activity implements OsmMapView.Listener {
         findViewById(R.id.btnBrowserReload).setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View view) { browserWeb.reload(); }
         });
+        findViewById(R.id.btnBrowserChrome).setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View view) {
+                String url = browserWeb.getUrl();
+                if (url == null || bookmarksView.getVisibility() == View.VISIBLE) {
+                    url = "https://www.google.com";
+                }
+                openInChrome(url);
+            }
+        });
         bookmarksView = findViewById(R.id.bookmarksView);
         browserHome = new BrowserHome(this, prefs, (GridView) bookmarksView,
                 new BrowserHome.Opener() {
@@ -714,18 +730,20 @@ public class MainActivity extends Activity implements OsmMapView.Listener {
 
     private void openUrl(String url) {
         hideKeyboard();
-        if (useChrome) {
-            if (ExternalBrowser.open(this, url) == ExternalBrowser.Result.CHROME) {
-                setBrowserSlot(BROWSER_OFF);
-                return;
-            }
-            Toast.makeText(this, "Chrome غير مثبت؛ تم استخدام WebView القديم. ثبّت Chrome لنتيجة أفضل.",
+        if (chromeBrowser) {
+            if (ExternalBrowser.open(this, url) != ExternalBrowser.Result.FAILED) return;
+            Toast.makeText(this, "تعذّر فتح متصفح خارجي؛ تم استخدام WebView الداخلي",
                     Toast.LENGTH_LONG).show();
         }
         bookmarksView.setVisibility(View.GONE);
         browserWeb.setVisibility(View.VISIBLE);
         urlView.setText(url);
         browserWeb.loadUrl(url);
+    }
+
+    private void openInChrome(String url) {
+        if (ExternalBrowser.open(this, url) != ExternalBrowser.Result.FAILED) return;
+        Toast.makeText(this, "لا يوجد Chrome أو متصفح خارجي متاح", Toast.LENGTH_LONG).show();
     }
 
     private void showBookmarks() {
@@ -742,7 +760,7 @@ public class MainActivity extends Activity implements OsmMapView.Listener {
     }
 
     private int browserPlace() {
-        return prefs.getInt("browserPlace", BROWSER_OVER_MAP);
+        return prefs.getInt("browserPlace", BROWSER_OVER_YOUTUBE);
     }
 
     private void toggleBrowser() {
@@ -750,9 +768,16 @@ public class MainActivity extends Activity implements OsmMapView.Listener {
             setBrowserSlot(BROWSER_OFF);
             return;
         }
-        int place = browserPlace();
-        if (mode == (place == BROWSER_OVER_MAP ? MODE_YOUTUBE : MODE_MAPS)) setMode(MODE_DASH);
+        int place;
+        if (mode == MODE_MAPS) place = BROWSER_OVER_YOUTUBE;
+        else if (mode == MODE_YOUTUBE) place = BROWSER_OVER_MAP;
+        else place = browserPlace();
+        if (mode != MODE_DASH) setMode(MODE_DASH);
         setBrowserSlot(place);
+        if (place == BROWSER_OVER_YOUTUBE) {
+            Toast.makeText(this, "الخريطة وGoogle تعرضان معاً في وضع اللوحة",
+                    Toast.LENGTH_SHORT).show();
+        }
     }
 
     /** المتصفح يغطي إحدى النافذتين؛ ما تحته يبقى يعمل فيستمر صوت يوتيوب. */
@@ -762,6 +787,7 @@ public class MainActivity extends Activity implements OsmMapView.Listener {
         if (slot == BROWSER_OFF) {
             hideKeyboard();
             browserPanel.setVisibility(View.GONE);
+            updateWebViewActivity();
             return;
         }
         FrameLayout target = slot == BROWSER_OVER_MAP ? mapCard : youtubeCard;
@@ -771,6 +797,7 @@ public class MainActivity extends Activity implements OsmMapView.Listener {
             target.addView(browserPanel);
         }
         browserPanel.setVisibility(View.VISIBLE);
+        updateWebViewActivity();
     }
 
     /* ---------- نافذة الإعدادات ---------- */
@@ -821,18 +848,30 @@ public class MainActivity extends Activity implements OsmMapView.Listener {
         box.addView(auto);
 
         CheckBox externalYt = new CheckBox(this);
-        externalYt.setText("استخدام Chrome/Custom Tabs ليوتيوب والمتصفح (موصى به)");
+        externalYt.setText("استخدام Chrome ليوتيوب (موصى به)");
         externalYt.setMinHeight(dp(44));
-        externalYt.setChecked(useChrome);
+        externalYt.setChecked(chromeYoutube);
         externalYt.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
             @Override public void onCheckedChanged(CompoundButton button, boolean checked) {
-                useChrome = checked;
-                prefs.edit().putBoolean("useChrome", checked).apply();
+                chromeYoutube = checked;
+                prefs.edit().putBoolean("chromeYoutube", checked).apply();
                 if (checked && mode == MODE_YOUTUBE) setMode(MODE_DASH);
                 updateWebViewActivity();
             }
         });
         box.addView(externalYt);
+
+        CheckBox externalBrowser = new CheckBox(this);
+        externalBrowser.setText("فتح روابط المتصفح في Chrome (يعطّل العرض مع الخريطة)");
+        externalBrowser.setMinHeight(dp(44));
+        externalBrowser.setChecked(chromeBrowser);
+        externalBrowser.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            @Override public void onCheckedChanged(CompoundButton button, boolean checked) {
+                chromeBrowser = checked;
+                prefs.edit().putBoolean("chromeBrowser", checked).apply();
+            }
+        });
+        box.addView(externalBrowser);
 
         Button diagnostics = new Button(this);
         diagnostics.setText("تشخيص الخريطة والموقع والمتصفح");
@@ -858,6 +897,7 @@ public class MainActivity extends Activity implements OsmMapView.Listener {
         info.setText("Android " + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")"
                 + "\nWebView: " + browserWeb.getSettings().getUserAgentString()
                 + "\nChrome: " + (ExternalBrowser.isChromeInstalled(this) ? "مثبت" : "غير مثبت")
+                + "\nYouTube app: " + (ExternalBrowser.isYoutubeInstalled(this) ? "مثبت" : "غير مثبت")
                 + "\nLast web error: " + lastWebError
                 + "\nMap: OpenStreetMap (native)"
                 + "\nMap error: " + (lastMapError == null ? "-" : lastMapError));
@@ -923,6 +963,7 @@ public class MainActivity extends Activity implements OsmMapView.Listener {
         report.setTextIsSelectable(true);
         final String basics = "Android " + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")"
                 + "\nChrome: " + (ExternalBrowser.isChromeInstalled(this) ? "مثبت" : "غير مثبت")
+                + "\nYouTube app: " + (ExternalBrowser.isYoutubeInstalled(this) ? "مثبت" : "غير مثبت")
                 + "\nWebView: " + browserWeb.getSettings().getUserAgentString()
                 + "\n\n" + locationDiagnostics()
                 + "\nMap state: " + mapView.getDebugState()
