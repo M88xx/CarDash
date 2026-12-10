@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- مقبض السحب بين النافذتين (يمين/يسار) -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:left="6dp" android:right="6dp" android:top="@dimen/grip_inset_h" android:bottom="@dimen/grip_inset_h">
+        <shape android:shape="rectangle">
+            <solid android:color="#8E8E93" />
+            <corners android:radius="3dp" />
+        </shape>
+    </item>
+</layer-list>

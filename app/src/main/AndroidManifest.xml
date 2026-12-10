@@ -11,9 +11,10 @@
     <application
         android:allowBackup="false"
         android:hardwareAccelerated="true"
+        android:icon="@mipmap/ic_launcher"
         android:label="CarDash"
         android:supportsRtl="false"
-        android:theme="@android:style/Theme.Holo.NoActionBar.Fullscreen">
+        android:theme="@style/AppThemeNight">
 
         <activity
             android:name=".MainActivity"

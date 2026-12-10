@@ -15,6 +15,7 @@ public class RoundedFrameLayout extends FrameLayout {
     private final Path mask = new Path();
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final float radius;
+    private int maskColor = Color.BLACK;
 
     public RoundedFrameLayout(Context c) {
         this(c, null);
@@ -23,8 +24,14 @@ public class RoundedFrameLayout extends FrameLayout {
     public RoundedFrameLayout(Context c, AttributeSet a) {
         super(c, a);
         radius = 18f * c.getResources().getDisplayMetrics().density;
-        paint.setColor(Color.BLACK);
+        paint.setColor(maskColor);
         paint.setStyle(Paint.Style.FILL);
+    }
+
+    public void setMaskColor(int color) {
+        maskColor = color;
+        paint.setColor(color);
+        invalidate();
     }
 
     @Override

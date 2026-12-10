@@ -2,15 +2,19 @@ name: Build APK
 
 on:
   push:
+    branches: ['**']
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
@@ -25,10 +29,62 @@ jobs:
         with:
           gradle-version: 7.5.1
 
-      - name: Build debug APK
-        run: gradle assembleDebug --no-daemon
+      # المفتاح محفوظ في GitHub Secrets وليس في المستودع
+      - name: Prepare signing key
+        env:
+          SIGNING_KEY_BASE64: ${{ secrets.SIGNING_KEY_BASE64 }}
+        run: |
+          if [ -n "$SIGNING_KEY_BASE64" ]; then
+            echo "$SIGNING_KEY_BASE64" | base64 -d > "$RUNNER_TEMP/release.p12"
+            echo "SIGNING_KEY_FILE=$RUNNER_TEMP/release.p12" >> "$GITHUB_ENV"
+          else
+            echo "::warning::لا يوجد مفتاح توقيع، لن يُنشر إصدار رسمي"
+          fi
+
+      - name: Build APK
+        env:
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+        run: |
+          set -o pipefail
+          if gradle assembleDebug assembleRelease --no-daemon > gradle-build.log 2>&1; then
+            tail -n 20 gradle-build.log
+          else
+            grep -E "error:|^e:|FAILURE:|What went wrong|Could not|requires|Execution failed|AAPT|Caused by:" gradle-build.log | tail -n 40 | while IFS= read -r line; do
+              echo "::error::$line"
+            done
+            tail -n 120 gradle-build.log
+            exit 1
+          fi
 
       - uses: actions/upload-artifact@v4
         with:
           name: CarDash-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: app/build/outputs/apk/*/*.apk
+
+      - name: Publish release
+        if: >-
+          (github.ref == 'refs/heads/main' && env.SIGNING_KEY_FILE != '') ||
+          (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/arena/cb7fb2c0-cardash')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -n "$SIGNING_KEY_FILE" ]; then
+            cp app/build/outputs/apk/release/app-release.apk CarDash.apk
+            ASSET="CarDash.apk"
+            TAG="v1.${GITHUB_RUN_NUMBER}"
+            TITLE="CarDash $TAG"
+            NOTES="نسخة موقّعة رسمياً. ثبّت ملف CarDash.apk."
+            PRERELEASE=()
+          else
+            cp app/build/outputs/apk/debug/app-debug.apk CarDash-Preview.apk
+            ASSET="CarDash-Preview.apk"
+            TAG="v1.${GITHUB_RUN_NUMBER}-preview"
+            TITLE="CarDash Preview $TAG"
+            NOTES="نسخة تجريبية موقّعة بمفتاح Debug. قد تحتاج إعادة تثبيت عند تحديثها لأن مفتاح Debug ليس ثابتاً."
+            PRERELEASE=(--prerelease)
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$ASSET" --clobber
+          else
+            gh release create "$TAG" "$ASSET" --target "$GITHUB_SHA" --title "$TITLE" --notes "$NOTES" "${PRERELEASE[@]}"
+          fi
